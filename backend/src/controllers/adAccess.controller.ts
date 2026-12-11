@@ -18,7 +18,7 @@ import { taxonomyDataSchema } from '../utils/taxonomySchema.js';
 import { AD_CATEGORIES, CATEGORY_KINDS, CATEGORY_SOURCES } from '../models/adCategory.model.js';
 import { listCategories, saveCategories } from '../services/adCategories.service.js';
 import { mergedDataStages } from '../services/fbStatistics.service.js';
-import { mergedStatus, rebuildMergedData, resetMergedMemo } from '../services/mergedData.service.js';
+import { bumpMergedSource, mergedStatus, rebuildMergedData, resetMergedMemo } from '../services/mergedData.service.js';
 import { env } from '../config/env.js';
 
 const adName = z.string().trim().min(1).max(200);
@@ -95,6 +95,7 @@ export async function getUnnamedRows(_req: Request, res: Response): Promise<void
 export async function saveUnnamedRows(req: Request, res: Response): Promise<void> {
   const { items } = rowGroupsSchema.parse(req.body);
   const changed = await saveRowGroups(items);
+  await bumpMergedSource(); // the group is stored on the source rows: merged_data must follow
   await bumpDataVersion();
   res.json({ changed, rows: await listUnnamedRows() });
 }
@@ -188,8 +189,8 @@ export async function getMergedData(_req: Request, res: Response): Promise<void>
 
 /** POST /api/ad-access/merged-data/rebuild — rebuild merged_data now, e.g. after editing rows in place (admin only) */
 export async function postMergedRebuild(_req: Request, res: Response): Promise<void> {
-  await bumpDataVersion(); // cached dashboard answers were computed from the old rows
-  resetMergedMemo(); // build against the version after that bump, so it isn't rebuilt again
+  resetMergedMemo();
   const status = await rebuildMergedData(mergedDataStages());
+  await bumpDataVersion(); // cached dashboard answers were computed from the old rows
   res.json({ data_source: env.dataSource, ...status });
 }

@@ -6,6 +6,7 @@ import { FacebookConversion } from '../models/facebookConversion.model.js';
 import { FacebookProvider } from '../models/facebookProvider.model.js';
 import { BingAdReport } from '../models/bingAdReport.model.js';
 import { env } from '../config/env.js';
+import { mergedBuildTag } from './mergedData.service.js';
 import { BingConversion } from '../models/bingConversion.model.js';
 
 /**
@@ -165,8 +166,10 @@ function send(res: Response, body: string, how: string) {
 export async function cacheReports(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (req.method !== 'GET' || mongoose.connection.readyState !== 1) return next();
   try {
-    const version = await dataVersion();
-    await ensureDatesNormalized(version);
+    const base = await dataVersion();
+    await ensureDatesNormalized(base);
+    // merged mode: answers belong to one build of merged_data (rebuilt in the background)
+    const version = env.dataSource === 'merged' ? `${base}|m${await mergedBuildTag()}` : base;
     const key = keyFor(req);
 
     const hit = mem.get(key);

@@ -18,6 +18,7 @@
     "merged:compare": "tsx src/scripts/compare-merged-data.ts"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.0",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
