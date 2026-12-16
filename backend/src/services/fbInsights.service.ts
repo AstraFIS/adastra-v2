@@ -107,6 +107,8 @@ export interface InsightRow {
 }
 
 export interface FbInsightsResult {
+  /** Present only in revenue mode (users with hidden spend): cost fields hold expected revenue. */
+  revenue_mode?: { avg_rpm: number };
   range: ReturnType<typeof describeRange>;
   /** Last day with data in the selection (YYYY-MM-DD) and the first day of its 7-day window. */
   data_through: string | null;
@@ -257,7 +259,38 @@ const tv = (t: Record<string, { value?: unknown } | undefined> | undefined, ...k
   return null;
 };
 
-export async function getFbInsights(query: FbStatisticsQuery): Promise<FbInsightsResult> {
+/**
+ * Revenue mode, for users who may not see spend (access.hide_financials).
+ *
+ * Every verdict, threshold and ratio on this page is built on cost. In revenue mode the real
+ * spend is never used: each row's cost becomes its EXPECTED REVENUE, i.e. its impressions ×
+ * the ED average revenue per impression (so ED expected = ED actual). "Return" then reads as
+ * revenue ÷ expected (1.00× = the ED average for the reach it got), "per sale" as expected
+ * revenue per sale, and every rule ranks creatives on revenue for the reach they got.
+ * The answer is built from impressions and revenue only, so it carries revenue_mode and the
+ * hide-financials filter passes it through as it is (see middleware/hideFinancials.ts).
+ */
+export interface InsightsOptions {
+  revenueMode?: boolean;
+}
+
+export async function getFbInsights(query: FbStatisticsQuery, opts: InsightsOptions = {}): Promise<FbInsightsResult> {
+  const { input, range } = await loadInsightsInput(query);
+  if (!opts.revenueMode) return computeInsights(input, range);
+  // a first in-memory pass only to learn ED revenue per impression; its spend figures are thrown away
+  const first = computeInsights(input, range);
+  const rate = first.totals.impressions > 0 ? first.totals.revenue / first.totals.impressions : 0;
+  const swap = <T extends { cost: number; im: number }>(d: T): T => ({ ...d, cost: d.im * rate });
+  const revenueInput = { ...input, groups: input.groups.map(swap), audienceDocs: input.audienceDocs.map(swap) };
+  return withRevenueFigures(computeInsights(revenueInput, range, rate), rate);
+}
+
+/** Marks a revenue-mode answer (and gives the ED revenue per 1,000 impressions it was built on). */
+function withRevenueFigures(result: FbInsightsResult, rate: number): FbInsightsResult {
+  return { ...result, revenue_mode: { avg_rpm: r2(rate * 1000) } };
+}
+
+async function loadInsightsInput(query: FbStatisticsQuery): Promise<{ input: InsightsInput; range: FbInsightsResult['range'] }> {
   const bounds = await resolveReportBounds(query);
   const match = { ...reportBaseMatch(query), ...dateMatch(bounds) };
   const sum = (f: string) => ({ $sum: num(f) });
@@ -313,7 +346,7 @@ export async function getFbInsights(query: FbStatisticsQuery): Promise<FbInsight
     AdCreative.find({}, { _id: 0, ad_name: 1, image_url: 1, video_url: 1, landing_url: 1 }).lean(),
   ]);
 
-  return computeInsights({ groups, audienceDocs, deviceDocs, regionDocs, taxDocs, linkDocs }, describeRange(query, bounds));
+  return { input: { groups, audienceDocs, deviceDocs, regionDocs, taxDocs, linkDocs }, range: describeRange(query, bounds) };
 }
 
 type AudienceDoc = { _id: { age: string | null; g: string | null }; cost: number; im: number; lc: number; lpv: number };
@@ -331,7 +364,13 @@ export interface InsightsInput {
 type LinkDoc = { ad_name: string; image_url?: string | null; video_url?: string | null; landing_url?: string | null };
 
 /** The whole analysis from the grouped rows (no database access, so it can be tested). */
-export function computeInsights(input: InsightsInput, range: FbInsightsResult['range']): FbInsightsResult {
+export function computeInsights(
+  input: InsightsInput,
+  range: FbInsightsResult['range'],
+  /** Revenue mode (see getFbInsights): ED revenue per impression; cost in input is impressions × this. */
+  revenueRate: number | null = null,
+): FbInsightsResult {
+  const rm = revenueRate !== null;
   const { groups, audienceDocs, deviceDocs, regionDocs, taxDocs } = input;
   const links = new Map<string, LinkDoc>();
   for (const l of input.linkDocs ?? []) links.set(l.ad_name, l);
@@ -601,6 +640,9 @@ export function computeInsights(input: InsightsInput, range: FbInsightsResult['r
     const cpa = div(cost, p);
     const cpatc = div(cost, atc);
     const $ = (v: number) => `$${Math.round(v)}`;
+    const impr = `${c.impressions.toLocaleString('en-US')} impressions`;
+    const rpmTxt = c.impressions ? `$${((c.revenue / c.impressions) * 1000).toFixed(2)}` : '$0';
+    const avgTxt = `$${((revenueRate ?? 0) * 1000).toFixed(2)}`;
     let d: NewDecision;
     let why: string;
     if (c.product === 'TrimRX GLP-1' && c.first_views === 0) {
@@ -608,30 +650,40 @@ export function computeInsights(input: InsightsInput, range: FbInsightsResult['r
       why = 'No partner events for TrimRX, so sales can’t be seen. Fix tracking before spending more.';
     } else if (p && cpa! <= BE * 1.25) {
       d = 'Scale';
-      why = `${p} sale${p > 1 ? 's' : ''} at ${$(cpa!)} each. Raise budget 20–30% every 2–3 days.`;
+      why = rm
+        ? `${p} sale${p > 1 ? 's' : ''}; ${rpmTxt} revenue per 1,000 impressions vs ${avgTxt} average. Give it more reach.`
+        : `${p} sale${p > 1 ? 's' : ''} at ${$(cpa!)} each. Raise budget 20–30% every 2–3 days.`;
     } else if (cost >= cutNoSale && !p) {
       d = 'Cut';
-      why = `${$(cost)} spent with no sale.`;
+      why = rm ? `${impr} with no sale.` : `${$(cost)} spent with no sale.`;
     } else if (cost >= cutNoCart && !atc) {
       d = 'Cut';
-      why = `${$(cost)} spent with no add-to-cart.`;
+      why = rm ? `${impr} with no add-to-cart.` : `${$(cost)} spent with no add-to-cart.`;
     } else if (atc && cpatc! <= cheapCart) {
       d = 'Keep';
-      why = `${atc} add-to-cart${atc > 1 ? 's' : ''} at ${$(cpatc!)} each. Let it reach about ${$(BE)}.`;
+      why = rm
+        ? `${atc} add-to-cart${atc > 1 ? 's' : ''} from ${impr}. Let it run to its first sale.`
+        : `${atc} add-to-cart${atc > 1 ? 's' : ''} at ${$(cpatc!)} each. Let it reach about ${$(BE)}.`;
     } else if (atc) {
       d = 'Watch';
-      why = `Add-to-carts cost ${$(cpatc!)} each. Cut at about ${$(cutNoSale)} if still no sale.`;
+      why = rm
+        ? `${atc} add-to-cart${atc > 1 ? 's' : ''} from ${impr}, no sale yet. Cut if it still has none after about twice the reach.`
+        : `Add-to-carts cost ${$(cpatc!)} each. Cut at about ${$(cutNoSale)} if still no sale.`;
     } else if (cost < 15 && c.days_live >= 2) {
       d = 'Not spending';
-      why = `Only ${$(cost)} in ${c.days_live} days. Meta isn’t delivering it; move it to its own ad set or drop it.`;
+      why = rm
+        ? `Only ${impr} in ${c.days_live} days. Meta isn’t delivering it; move it to its own ad set or drop it.`
+        : `Only ${$(cost)} in ${c.days_live} days. Meta isn’t delivering it; move it to its own ad set or drop it.`;
     } else {
       d = 'Too early';
-      why = `Only ${$(cost)} spent. Judge it at ${$(cutNoCart)}; it needs an add-to-cart by then.`;
+      why = rm
+        ? `Only ${impr} so far. Too early to judge; it needs an add-to-cart soon.`
+        : `Only ${$(cost)} spent. Judge it at ${$(cutNoCart)}; it needs an add-to-cart by then.`;
     }
     if (c.last_day < end && (d === 'Keep' || d === 'Scale')) {
       d = 'Turn back on';
       why = `Stopped on ${dayLabel(c.last_day)} but showing good signs: ${why}`;
-    } else if (c.last_day < end && d !== 'Cut') why += ` (no spend since ${dayLabel(c.last_day)})`;
+    } else if (c.last_day < end && d !== 'Cut') why += rm ? ` (not running since ${dayLabel(c.last_day)})` : ` (no spend since ${dayLabel(c.last_day)})`;
     if (c.earlier_name) why += ` Ran before as “${c.earlier_name}”.`;
     c.new_decision = d;
     c.new_why = why;

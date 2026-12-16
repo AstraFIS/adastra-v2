@@ -72,6 +72,12 @@ export interface InsightRow {
 }
 
 export interface FbInsightsResult {
+  /**
+   * Present for users whose spend is hidden: every cost field then holds EXPECTED revenue
+   * (impressions × the ED average revenue per impression), so return = revenue ÷ expected,
+   * 1.00× = the ED average, and break_even_cpa = average revenue per sale.
+   */
+  revenue_mode?: { avg_rpm: number };
   range: { key: string; label: string; from: string | null; to: string | null };
   data_through: string | null;
   last7_from: string | null;

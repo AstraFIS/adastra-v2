@@ -30,6 +30,11 @@ export function stripMoney(value: unknown, underMoneyKey = false): unknown {
   return value;
 }
 
+/** An insights answer built in revenue mode (fbInsights.service): no spend in it anywhere. */
+function isRevenueMode(v: unknown): boolean {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && 'revenue_mode' in v;
+}
+
 /**
  * Use after requireAuth. For users whose access has hide_financials, every JSON answer has its
  * money numbers removed before it leaves the server, so they cannot be read from the browser
@@ -41,12 +46,15 @@ export function hideFinancials(req: Request, res: Response, next: NextFunction):
   res.send = ((body?: unknown) => {
     if (typeof body === 'string' && res.statusCode === 200) {
       try {
-        return send(JSON.stringify(stripMoney(JSON.parse(body))));
+        const parsed = JSON.parse(body) as unknown;
+        // revenue-mode insights hold no spend at all (cost = expected revenue): send as built
+        if (isRevenueMode(parsed)) return send(body);
+        return send(JSON.stringify(stripMoney(parsed)));
       } catch {
         // not JSON: send as it is
       }
     } else if (body !== null && typeof body === 'object' && !Buffer.isBuffer(body)) {
-      return send(stripMoney(body));
+      return send(isRevenueMode(body) ? body : stripMoney(body));
     }
     return send(body);
   }) as Response['send'];

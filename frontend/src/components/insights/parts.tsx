@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatCurrency, formatInteger, formatNumber } from '@/lib/format';
 
@@ -24,6 +24,18 @@ export const shortDay = (iso: string | null | undefined) => {
 /** Green when at or under break-even return, red when it lost money (only when there were sales). */
 export const roasTone = (roas: number | null, purchases: number) => (roas == null ? '' : roas >= 1 ? 'text-revenue' : purchases > 0 ? 'text-loss' : '');
 export const cpaTone = (cpa: number | null, be: number) => (cpa == null ? '' : cpa <= be ? 'text-revenue' : cpa <= be * 1.25 ? 'text-spend' : 'text-loss');
+
+// ---------------------------------------------------------------------------
+// revenue mode (users whose spend is hidden): cost fields hold expected revenue
+// ---------------------------------------------------------------------------
+
+export const RevenueModeContext = createContext(false);
+export const useRevenueMode = () => useContext(RevenueModeContext);
+
+const NORMAL_TERMS = { cost: 'Cost', spent: 'Spent', perSale: '$/sale', perAtc: '$/ATC', be: 'break-even' };
+const REVENUE_TERMS = { cost: 'Expected', spent: 'Expected', perSale: 'Exp./sale', perAtc: 'Exp./ATC', be: 'average' };
+/** Column and tile labels: "Spent", "$/sale"… become "Expected", "Exp./sale"… in revenue mode. */
+export const useTerms = () => (useRevenueMode() ? REVENUE_TERMS : NORMAL_TERMS);
 
 // ---------------------------------------------------------------------------
 // pills
