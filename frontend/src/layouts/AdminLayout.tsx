@@ -1,11 +1,11 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import ErrorBoundary from '@/components/ErrorBoundary';
-import { canSeePlatform, hidesFinancials } from '@/lib/access';
+import { canSeeOverview, canSeePlatform, hidesFinancials } from '@/lib/access';
 import type { PlatformId } from '@/types/platforms';
 
-const navItems: { to: string; label: string; end: boolean; adminOnly: boolean; platform?: PlatformId; money?: boolean }[] = [
-  { to: '/', label: 'Overview', end: true, adminOnly: false },
+const navItems: { to: string; label: string; end: boolean; adminOnly: boolean; platform?: PlatformId; money?: boolean; overview?: boolean }[] = [
+  { to: '/', label: 'Overview', end: true, adminOnly: false, overview: true },
   { to: '/platforms/facebook', label: 'Facebook', end: false, adminOnly: false, platform: 'facebook' },
   { to: '/platforms/microsoft', label: 'Bing', end: false, adminOnly: false, platform: 'microsoft' },
   { to: '/finance', label: 'Finance', end: false, adminOnly: false, money: true },
@@ -37,6 +37,7 @@ export default function AdminLayout() {
               .filter((item) => !item.adminOnly || user?.role === 'admin')
               .filter((item) => !item.platform || canSeePlatform(user, item.platform))
               .filter((item) => !item.money || !hidesFinancials(user))
+              .filter((item) => !item.overview || canSeeOverview(user))
               .map((item) => (
               <NavLink
                 key={item.to}

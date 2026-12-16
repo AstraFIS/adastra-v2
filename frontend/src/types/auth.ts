@@ -23,6 +23,8 @@ export interface UserAccess {
   bing_buyers: BingMediaBuyer[];
   /** Spend, fees, profit, ROAS and cost-per figures are hidden for this user (optional: older backends omit it). */
   hide_financials?: boolean;
+  /** The All Platforms Overview (front page); optional: older backends omit it (= allowed). */
+  overview?: boolean;
 }
 
 export interface AuthUser {

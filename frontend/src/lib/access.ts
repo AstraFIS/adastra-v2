@@ -7,6 +7,7 @@ export const FULL_ACCESS: UserAccess = {
   microsoft: true,
   bing_buyers: [...BING_MEDIA_BUYERS],
   hide_financials: false,
+  overview: true,
 };
 
 /** The access that actually applies: admins see everything regardless of their stored list. Mirrors the backend. */
@@ -14,7 +15,25 @@ export function effectiveAccess(user: Pick<AuthUser, 'role' | 'access'>): UserAc
   // an older backend may not send bing_buyers yet
   return user.role === 'admin'
     ? FULL_ACCESS
-    : { ...user.access, bing_buyers: user.access.bing_buyers ?? [], hide_financials: user.access.hide_financials ?? false };
+    : {
+        ...user.access,
+        bing_buyers: user.access.bing_buyers ?? [],
+        hide_financials: user.access.hide_financials ?? false,
+        overview: user.access.overview ?? true,
+      };
+}
+
+/** True when the user may open the All Platforms Overview (front page). */
+export function canSeeOverview(user: Pick<AuthUser, 'role' | 'access'> | null): boolean {
+  return !!user && effectiveAccess(user).overview !== false;
+}
+
+/** Where "/" sends a user without the overview: their first platform, or null when they have none. */
+export function homePath(user: Pick<AuthUser, 'role' | 'access'> | null): string | null {
+  if (canSeeOverview(user)) return '/';
+  if (canSeePlatform(user, 'facebook')) return '/platforms/facebook';
+  if (canSeePlatform(user, 'microsoft')) return '/platforms/microsoft';
+  return null;
 }
 
 /** True when spend / profit figures are hidden for this user (never for admins). Mirrors the backend. */

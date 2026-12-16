@@ -35,6 +35,21 @@ export default function AccessListEditor({ value, onChange, role, disabled = fal
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="w-20 text-sm font-semibold text-ink">Overview</span>
+          <label className="inline-flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isAdmin || value.overview !== false}
+              onChange={(e) => onChange({ ...value, overview: e.target.checked })}
+              disabled={locked}
+              className={checkboxClass}
+            />
+            Can view
+          </label>
+          <span className="text-xs text-ink-3">The All Platforms front page.</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <span className="w-20 text-sm font-semibold text-ink">Facebook</span>
           {FACEBOOK_ACCESS_GROUPS.map((group) => (
             <label key={group} className="inline-flex items-center gap-2 text-sm text-ink">
@@ -127,6 +142,7 @@ export function AccessSummary({ access, role }: { access: UserAccess; role: User
   }
 
   const chips: string[] = [];
+  if (access.overview !== false) chips.push('Overview');
   if (access.facebook.length) chips.push(`Facebook · ${access.facebook.join(', ')}`);
   if (access.google) chips.push('Google');
   if (access.microsoft) chips.push(access.bing_buyers?.length ? `Bing · ${access.bing_buyers.join(', ')}` : 'Bing · no buyers');

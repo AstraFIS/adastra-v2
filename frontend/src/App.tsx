@@ -16,9 +16,23 @@ import LoginPage from '@/pages/LoginPage';
 import NotFoundPage from '@/pages/NotFoundPage';
 import PlatformPage from '@/pages/PlatformPage';
 import UsersPage from '@/pages/UsersPage';
-import { hidesFinancials } from '@/lib/access';
+import { hidesFinancials, homePath } from '@/lib/access';
 
 /** Finance is all spend and profit: users with hide_financials go back to the overview. */
+/** "/" is the overview; users without it go to their first platform instead. */
+function HomeRoute() {
+  const { user } = useAuth();
+  const home = homePath(user);
+  if (home === '/') return <HomePage />;
+  if (home) return <Navigate to={home} replace />;
+  return (
+    <div className="mx-auto max-w-md py-20 text-center">
+      <p className="text-lg font-bold text-ink">No access yet</p>
+      <p className="mt-2 text-sm text-ink-2">Your account has no pages on its access list. Ask an admin to add one.</p>
+    </div>
+  );
+}
+
 function FinanceRoute() {
   const { user } = useAuth();
   return hidesFinancials(user) ? <Navigate to="/" replace /> : <FinancePage />;
@@ -31,7 +45,7 @@ export default function App() {
 
       <Route element={<RequireAuth />}>
         <Route path="/" element={<AdminLayout />}>
-          <Route index element={<HomePage />} />
+          <Route index element={<HomeRoute />} />
           <Route element={<RequirePlatform platform="facebook" />}>
             <Route path="platforms/facebook" element={<FacebookDashboardPage />} />
             <Route path="platforms/facebook/insights" element={<FacebookInsightsPage />} />

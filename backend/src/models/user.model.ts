@@ -20,6 +20,8 @@ export interface UserAccess {
   microsoft: boolean;
   /** Bing media buyers whose campaigns this user sees (TH, TH2 …). */
   bing_buyers: BingMediaBuyer[];
+  /** The All Platforms Overview (front page). */
+  overview: boolean;
   /** When true, every money figure built on spend (spend, fees, profit, ROAS, CPC, CPM, CPL, CAC…)
    * is removed from this user's API answers and the Finance page is closed to them. */
   hide_financials: boolean;
@@ -30,6 +32,7 @@ export const FULL_ACCESS: UserAccess = {
   google: true,
   microsoft: true,
   bing_buyers: [...BING_MEDIA_BUYERS],
+  overview: true,
   hide_financials: false,
 };
 
@@ -93,6 +96,8 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
         type: [{ type: String, enum: BING_MEDIA_BUYERS }],
         default: () => [...FULL_ACCESS.bing_buyers],
       },
+      // accounts created before this switch keep the overview they had
+      overview: { type: Boolean, default: true },
       hide_financials: { type: Boolean, default: false },
     },
     lastLoginAt: { type: Date },
@@ -126,6 +131,7 @@ export function toPublicUser(user: UserDocument): PublicUser {
       google: user.access?.google ?? false,
       microsoft: user.access?.microsoft ?? false,
       bing_buyers: [...(user.access?.bing_buyers ?? [])],
+      overview: user.access?.overview ?? true,
       hide_financials: user.access?.hide_financials ?? false,
     },
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
@@ -141,6 +147,7 @@ export function effectiveAccess(user: { role: UserRole; access?: UserAccess | nu
     google: user.access?.google ?? false,
     microsoft: user.access?.microsoft ?? false,
     bing_buyers: [...(user.access?.bing_buyers ?? [])],
+    overview: user.access?.overview ?? true,
     hide_financials: user.access?.hide_financials ?? false,
   };
 }
