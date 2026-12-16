@@ -36,7 +36,7 @@ export function homePath(user: Pick<AuthUser, 'role' | 'access'> | null): string
   return null;
 }
 
-/** True when spend / profit figures are hidden for this user (never for admins). Mirrors the backend. */
+/** True when money (revenue, spend, profit) is hidden for this user (never for admins). Mirrors the backend. */
 export function hidesFinancials(user: Pick<AuthUser, 'role' | 'access'> | null): boolean {
   return !!user && effectiveAccess(user).hide_financials === true;
 }
@@ -48,8 +48,8 @@ export function canSeePlatform(user: Pick<AuthUser, 'role' | 'access'> | null, p
 }
 
 const MONEY_KEY =
-  /spend|spent|profit|roas|cost|margin|break_?even|withfee|(^|_)(fee|fees|cpm|cpc|cpl|cpa|cac)(_|$)|fee(rate|pct|s?usd)/i;
-const MONEY_CAMEL = /^(cpm|cpc|cpl|cpa|cac)[A-Z]|[a-z](Cpm|Cpc|Cpl|Cpa|Cac|Fee)([A-Z]|$)/;
+  /spend|spent|profit|roas|cost|margin|break_?even|withfee|revenue|payout|amount|(^|_)(fee|fees|cpm|cpc|cpl|cpa|cac|rev|rpm|aov|epc)(_|$)|fee(rate|pct|s?usd)/i;
+const MONEY_CAMEL = /^(cpm|cpc|cpl|cpa|cac|rev)[A-Z]|[a-z](Cpm|Cpc|Cpl|Cpa|Cac|Fee|Rev)([A-Z]|$)/;
 
 /** True for keys the backend blanks for hide_financials users (mirrors backend/src/middleware/hideFinancials.ts). */
 export function isMoneyKey(key: string): boolean {

@@ -148,7 +148,8 @@ export default function HomePage() {
 
       <PlatformTabs platforms={platforms} />
 
-      <section aria-label="Totals" className={`grid gap-6 ${hideMoney ? 'md:grid-cols-1' : 'md:grid-cols-3'}`}>
+      {!hideMoney && (
+      <section aria-label="Totals" className="grid gap-6 md:grid-cols-3">
         <StatCard label="Total Revenue" value={formatCurrency(totals.revenue)} caption={caption} tone="revenue" />
         {!hideMoney && (
           <>
@@ -162,6 +163,7 @@ export default function HomePage() {
           </>
         )}
       </section>
+      )}
 
       {!hideMoney && (
         <section className="rounded-xl border border-line bg-surface p-7">

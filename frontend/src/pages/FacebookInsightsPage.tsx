@@ -27,7 +27,9 @@ import {
   usd,
   VERDICT_TONE,
   type Column,
-  RevenueModeContext,
+  PurchaseModeContext,
+  useCostFormat,
+  usePurchaseUnit,
   useRevenueMode,
   useTerms,
 } from '@/components/insights/parts';
@@ -252,20 +254,22 @@ function Insights({ data }: { data: FbInsightsResult }) {
   const hasEd = t.cost > 0;
   const fstep = (name: string) => data.funnel.find((f) => f.step === name)?.rate_from_prev ?? null;
   const period = data.range.from && data.range.to ? `${formatDate(data.range.from, 'medium')} – ${formatDate(data.range.to, 'medium')}` : data.range.label;
-  // spend is hidden for this user: cost fields hold expected revenue (see FbInsightsResult.revenue_mode)
-  const rm = !!data.revenue_mode;
+  // money is hidden for this user: the page is scored on purchase counts (see FbInsightsResult.purchase_mode)
+  const rm = !!data.purchase_mode;
+  const perSaleImpr = t.purchases ? t.impressions / t.purchases : null;
 
   return (
-    <RevenueModeContext.Provider value={rm}>
+    <PurchaseModeContext.Provider value={data.purchase_mode?.unit ?? null}>
       {/* ---------------------------------------------------------------- summary */}
       <section className="space-y-4">
         <p className="max-w-5xl text-lg leading-relaxed text-ink-2">
           {hasEd && rm ? (
             <>
-              Revenue view, ED offers (DirectMax and MEDVi), {period.toLowerCase()}: one purchase brings in <b className="text-ink">{usd(BE)}</b> and the ads earn{' '}
-              <b className="text-ink">{usd(data.revenue_mode!.avg_rpm)}</b> per 1,000 impressions on average. Every creative is scored on the revenue it earned for the reach
-              it got: <b className="text-ink">Return</b> = its revenue ÷ its <b className="text-ink">expected</b> revenue (what an average ad would have earned with the same
-              impressions), so 1.00× = average, above 1.00× = better than average.
+              Purchase view, ED offers (DirectMax and MEDVi), {period.toLowerCase()}: <b className="text-ink">{int(t.purchases)}</b> purchases from{' '}
+              <b className="text-ink">{int(t.impressions)}</b> impressions, one purchase per <b className="text-ink">{int(perSaleImpr)}</b> impressions on average. Every
+              creative is scored on the purchases it made for the reach it got: <b className="text-ink">Return</b> = its purchases ÷ its{' '}
+              <b className="text-ink">expected sales</b> (what an average ad would have sold with the same impressions), so 1.00× = average, above 1.00× = better than
+              average.
             </>
           ) : hasEd ? (
             <>
@@ -281,26 +285,26 @@ function Insights({ data }: { data: FbInsightsResult }) {
         </p>
         <p className="text-xs text-ink-3">
           Data through {data.data_through ? formatDate(data.data_through, 'medium') : '—'}.{' '}
-          {rm ? 'Expected = impressions × the average revenue per impression; no spend is used. Thresholds that were in break-even CPAs are in average revenue per sale.' : 'Cost = Meta spend + provider fee.'} Purchases are partner events joined to ads
+          {rm ? 'Expected sales = impressions × the average purchases per impression; no money figures are used.' : 'Cost = Meta spend + provider fee.'} Purchases are partner events joined to ads
           by exact ad name. Break-even = average revenue per ED purchase{data.break_even_is_fallback ? ' (no purchases in this selection, so $240 is assumed)' : ''}.
         </p>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           {rm ? (
-            <Tile label="Revenue" value={usd(t.revenue)} sub={`ED offers · ${int(t.impressions)} impressions`} />
+            <Tile label="Impressions" value={int(t.impressions)} sub="ED offers" />
           ) : (
             <Tile label="Cost" value={usd(t.cost)} sub="ED offers" />
           )}
           <Tile label="Purchases" value={int(t.purchases)} sub={`${int(t.add_to_carts)} add-to-carts`} />
           {rm ? (
             <>
-              <Tile label="Revenue / 1k impressions" value={usd(data.revenue_mode!.avg_rpm)} sub="ED average" />
-              <Tile label="Revenue / sale" value={usd(BE)} sub="average" />
-              <Tile label="Impressions / sale" value={int(t.purchases ? t.impressions / t.purchases : null)} sub="reach needed per sale" />
+              <Tile label="Sales / 1k impressions" value={dec(data.purchase_mode!.purchases_per_1k)} sub="ED average" />
+              <Tile label="Impressions / sale" value={int(perSaleImpr)} sub="reach needed per sale" />
+              <Tile label="Add-to-carts / sale" value={dec(t.purchases ? t.add_to_carts / t.purchases : null)} sub="early buyer signal" />
               <Tile
                 label="Last 7 days"
-                value={usd(data.last7.revenue)}
+                value={int(data.last7.purchases)}
                 tone={data.last7.cost > 0 ? (data.last7.revenue >= data.last7.cost ? 'good' : 'bad') : undefined}
-                sub={`revenue · ${int(data.last7.purchases)} sales · ${times(data.last7.cost ? data.last7.revenue / data.last7.cost : null)} vs average`}
+                sub={`sales · ${times(data.last7.cost ? data.last7.revenue / data.last7.cost : null)} vs average`}
               />
             </>
           ) : (
@@ -395,10 +399,10 @@ function Insights({ data }: { data: FbInsightsResult }) {
           />
         </Card>
         <Card
-          title={rm ? 'Expected vs actual revenue by week' : 'Cost vs revenue by week'}
+          title={rm ? 'Expected vs actual sales by week' : 'Cost vs revenue by week'}
           sub={
             rm
-              ? 'ED offers; weeks start on Monday. Revenue under expected means that week’s ads earned less than average for their reach.'
+              ? 'ED offers; weeks start on Monday. Sales under expected means that week’s ads sold less than average for their reach.'
               : 'ED offers; weeks start on Monday. Revenue under cost means that week lost money.'
           }
         >
@@ -409,7 +413,7 @@ function Insights({ data }: { data: FbInsightsResult }) {
       <Campaigns rows={data.segments} be={BE} />
       <Audience data={data} />
       <Products data={data} />
-    </RevenueModeContext.Provider>
+    </PurchaseModeContext.Provider>
   );
 }
 
@@ -426,7 +430,7 @@ function DecisionBoard({ ed, be }: { ed: InsightCreative[]; be: number }) {
       title: 'Scale now',
       tone: 'border-t-revenue',
       sub: rm
-        ? 'Running and earning at or near the average revenue for their reach, with sales. Give them more reach.'
+        ? 'Running and selling at or near the average for their reach. Give them more reach.'
         : 'Running and selling at or near break-even. Add 20–30% budget every 2–3 days while cost per sale holds.',
       rows: ed.filter((c) => win(c) && c.live_last7).sort(byPur),
       cols: ['Sales', rm ? 'Return' : '$/sale'],
@@ -434,7 +438,7 @@ function DecisionBoard({ ed, be }: { ed: InsightCreative[]; be: number }) {
         int(c.purchases),
         rm ? <span className={roasTone(c.roas, c.purchases)}>{times(c.roas)}</span> : <span className={cpaTone(c.cpa, be)}>{usd(c.cpa)}</span>,
       ],
-      empty: rm ? 'No running creative earns at the average right now.' : 'No running creative sells at break-even right now.',
+      empty: rm ? 'No running creative sells at the average right now.' : 'No running creative sells at break-even right now.',
     },
     {
       title: 'Turn back on',
@@ -463,7 +467,7 @@ function DecisionBoard({ ed, be }: { ed: InsightCreative[]; be: number }) {
       title: 'Stop / don’t relaunch',
       tone: 'border-t-loss',
       sub: rm
-        ? 'Got the reach that usually brings a sale and made none, or earns well under the average for its reach.'
+        ? 'Got the reach that usually brings a sale and made none, or sells well under the average for its reach.'
         : 'Spent at least one break-even CPA with no sale, or sells at 1.25× break-even or more.',
       rows: ed.filter((c) => ['Cut', 'Near cut', 'Over break-even'].includes(c.verdict)).sort((a, b) => b.cost - a.cost),
       cols: [rm ? 'Impr.' : T.spent, 'Running'],
@@ -526,6 +530,7 @@ function DecisionBoard({ ed, be }: { ed: InsightCreative[]; be: number }) {
 
 function NewCreatives({ creatives, from, to }: { creatives: InsightCreative[]; from: string | null; to: string | null }) {
   const rm = useRevenueMode();
+  const unit = usePurchaseUnit();
   const [decision, setDecision] = useState<NewDecision | ''>('');
   const [product, setProduct] = useState('');
   const fresh = creatives.filter((c) => c.new_decision && (!product || c.product === product));
@@ -550,7 +555,7 @@ function NewCreatives({ creatives, from, to }: { creatives: InsightCreative[]; f
       : { key: 'cost', label: 'Spent', render: (c) => usd(c.cost), sort: (c) => c.cost },
     { key: 'atc', label: 'ATC', render: (c) => int(c.add_to_carts), sort: (c) => c.add_to_carts },
     rm
-      ? { key: 'rev', label: 'Revenue', render: (c) => usd(c.revenue), sort: (c) => c.revenue }
+      ? { key: 'exp', label: 'Expected sales', render: (c) => num1(c.cost / unit), sort: (c) => c.cost }
       : { key: 'cpatc', label: '$/ATC', render: (c) => usd(c.cost_per_atc), sort: (c) => c.cost_per_atc },
     { key: 'pur', label: 'Sales', render: (c) => int(c.purchases), sort: (c) => c.purchases },
     { key: 'qs', label: 'Quiz start', render: (c) => pct(c.quiz_start_rate), sort: (c) => c.quiz_start_rate },
@@ -564,7 +569,7 @@ function NewCreatives({ creatives, from, to }: { creatives: InsightCreative[]; f
           Creatives whose first day is {from ? `${shortDay(from)} – ${shortDay(to)}` : 'in the last 7 days'}. They are judged on early signals because most haven’t had
           time to sell.{' '}
           {rm ? (
-            'Scale: sales and revenue near or above the average for their reach. Keep / Watch: add-to-carts, no sale yet. Too early: not enough reach yet. Not spending: Meta barely delivers it. Cut: the reach that usually brings an add-to-cart or a sale, with none. Turn back on: good signs, but stopped.'
+            'Scale: sales near or above the average for their reach. Keep / Watch: add-to-carts, no sale yet. Too early: not enough reach yet. Not spending: Meta barely delivers it. Cut: the reach that usually brings an add-to-cart or a sale, with none. Turn back on: good signs, but stopped.'
           ) : (
             <>
           Scale: a sale at up to 1.25× break-even. Keep: cheap add-to-carts. Watch: pricey add-to-carts. Too early: not enough spend. Not spending: Meta
@@ -692,6 +697,7 @@ const strength = (r: number | null) =>
 
 function Scorecard({ creatives, be }: { creatives: InsightCreative[]; be: number }) {
   const rm = useRevenueMode();
+  const unit = usePurchaseUnit();
   const T = useTerms();
   const [verdict, setVerdict] = useState('');
   const [product, setProduct] = useState('');
@@ -706,12 +712,12 @@ function Scorecard({ creatives, be }: { creatives: InsightCreative[]; be: number
     rm
       ? { key: 'cost', label: 'Impr.', render: (c) => int(c.impressions), sort: (c) => c.impressions }
       : { key: 'cost', label: 'Cost', render: (c) => usd(c.cost), sort: (c) => c.cost },
-    ...(rm ? [{ key: 'rev', label: 'Revenue', render: (c: InsightCreative) => usd(c.revenue), sort: (c: InsightCreative) => c.revenue }] : []),
+    ...(rm ? [{ key: 'exp', label: 'Expected sales', render: (c: InsightCreative) => num1(c.cost / unit), sort: (c: InsightCreative) => c.cost }] : []),
     { key: 'pur', label: 'Sales', render: (c) => int(c.purchases), sort: (c) => c.purchases },
-    { key: 'cpa', label: T.perSale, render: (c) => usd(c.cpa), sort: (c) => c.cpa, className: (c) => cpaTone(c.cpa, be) },
+    ...(rm ? [] : [{ key: 'cpa', label: T.perSale, render: (c: InsightCreative) => usd(c.cpa), sort: (c: InsightCreative) => c.cpa, className: (c: InsightCreative) => cpaTone(c.cpa, be) }]),
     { key: 'roas', label: 'Return', render: (c) => times(c.roas), sort: (c) => c.roas, className: (c) => roasTone(c.roas, c.purchases) },
     { key: 'atc', label: 'ATC', render: (c) => int(c.add_to_carts), sort: (c) => c.add_to_carts },
-    { key: 'cpatc', label: T.perAtc, render: (c) => usd(c.cost_per_atc), sort: (c) => c.cost_per_atc },
+    ...(rm ? [] : [{ key: 'cpatc', label: T.perAtc, render: (c: InsightCreative) => usd(c.cost_per_atc), sort: (c: InsightCreative) => c.cost_per_atc }]),
     { key: 'qs', label: 'Quiz start', render: (c) => pct(c.quiz_start_rate), sort: (c) => c.quiz_start_rate },
     { key: 'ctr', label: 'CTR', render: (c) => pct(c.ctr, 2), sort: (c) => c.ctr },
     { key: 'days', label: 'Days live', render: (c) => int(c.days_live), sort: (c) => c.days_live },
@@ -737,7 +743,7 @@ function Scorecard({ creatives, be }: { creatives: InsightCreative[]; be: number
       title="Every creative, scored"
       sub={
         rm
-          ? `Revenue view: each creative against the average revenue for its reach. Return = revenue ÷ expected (1.00× = average); Exp./sale = expected revenue per sale (average ${usd(be)}). Scale: 3+ sales at or above average. Keep & watch: close to average. Over break-even: sales at 50–80% of average. Promising: no sale yet but frequent add-to-carts. Still testing: less reach than one average sale needs. Near cut / Cut: the reach of 1–2 / 2+ average sales with none, or under half the average. Click a column to sort.`
+          ? `Purchase view: each creative against the average sales for its reach. Return = sales ÷ expected sales (1.00× = average). Scale: 3+ sales at or above average. Keep & watch: close to average (80%+). Over break-even: sales at 50–80% of average. Promising: no sale yet but frequent add-to-carts. Still testing: less reach than one sale usually needs. Near cut / Cut: the reach of 1–2 / 2+ expected sales with none, or under half the average. Click a column to sort.`
           : `Against break-even (${usd(be)} per sale). Scale: 3+ sales at or under break-even. Keep & watch: under 1.25×. Over break-even: sales at 1.25–2×. Promising: no sale yet but cheap add-to-carts. Still testing: under one break-even of spend. Near cut: 1–2× break-even spent, no sale. Cut: 2× spent with no sale, or sales over 2×. Click a column to sort.`
       }
     >
@@ -796,7 +802,7 @@ const nice = (v: string | null | undefined) => (v ?? '').replace(/_/g, ' ');
 function Traits({ data }: { data: FbInsightsResult }) {
   const BE = data.break_even_cpa;
   const rm = useRevenueMode();
-  const T = useTerms();
+  const unit = usePurchaseUnit();
   const dims = [...new Set(data.traits.map((t) => t.dimension))];
   const [dim, setDim] = useState(dims[0] ?? 'Hook type');
   // the row whose creatives are shown on the right; the best one until another is clicked
@@ -823,7 +829,7 @@ function Traits({ data }: { data: FbInsightsResult }) {
       key={`${d}|${t.label}`}
       type="button"
       onClick={() => go(d, t.label)}
-      title={`${nice(t.label)}: ${times(t.roas)} return, ${plural(t.purchases, 'sale')}, ${rm ? `${usd(t.revenue)} revenue` : `${usd(t.cost)} spent`}. Click to see its creatives.`}
+      title={`${nice(t.label)}: ${times(t.roas)} return, ${plural(t.purchases, 'sale')}, ${rm ? `${num1(t.cost / unit)} expected` : `${usd(t.cost)} spent`}. Click to see its creatives.`}
       className={`inline-flex items-baseline gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors ${
         good ? 'border-revenue/30 bg-revenue/10 hover:border-revenue/70' : 'border-loss/30 bg-loss/10 hover:border-loss/70'
       }`}
@@ -840,7 +846,7 @@ function Traits({ data }: { data: FbInsightsResult }) {
       title="Creative traits: what wins and what to make next"
       sub={
         rm
-          ? `From each ED creative’s taxonomy; trait values with enough reach ($300+ expected revenue). Return = revenue ÷ expected revenue for the impressions it got (1.00× = average). Click any label or row to see its creatives.`
+          ? `From each ED creative’s taxonomy; trait values with enough reach (about 1+ expected sale). Return = sales ÷ expected sales for the impressions it got (1.00× = average). Click any label or row to see its creatives.`
           : `From each ED creative’s taxonomy; trait values with $300+ spend. Return = revenue ÷ cost (1.00× = break-even, ${usd(BE)} per sale). Click any label or row to see its creatives.`
       }
     >
@@ -892,8 +898,8 @@ function Traits({ data }: { data: FbInsightsResult }) {
                     <th className="pb-2 pl-2 text-left">{dim}</th>
                     <th className="w-[27%] pb-2 pl-3 text-left">Return</th>
                     <th className="w-[58px] whitespace-nowrap pb-2 pl-3 text-right">Sales</th>
-                    <th className="w-[78px] whitespace-nowrap pb-2 pl-3 text-right">{rm ? 'Revenue' : '$/sale'}</th>
-                    <th className="w-[70px] whitespace-nowrap pb-2 pl-3 text-right">{T.perAtc}</th>
+                    <th className="w-[78px] whitespace-nowrap pb-2 pl-3 text-right">{rm ? 'Expected' : '$/sale'}</th>
+                    <th className="w-[70px] whitespace-nowrap pb-2 pl-3 text-right">{rm ? 'ATC' : '$/ATC'}</th>
                     <th className="w-[58px] whitespace-nowrap pb-2 pl-3 text-right">Quiz</th>
                     <th className="w-[56px] whitespace-nowrap pb-2 pl-3 pr-2 text-right">Ads</th>
                   </tr>
@@ -940,11 +946,11 @@ function Traits({ data }: { data: FbInsightsResult }) {
                         </td>
                         <td className="whitespace-nowrap py-2 pl-3 text-right text-ink">{int(t.purchases)}</td>
                         {rm ? (
-                          <td className="whitespace-nowrap py-2 pl-3 text-right text-ink">{usd(t.revenue)}</td>
+                          <td className="whitespace-nowrap py-2 pl-3 text-right text-ink">{num1(t.cost / unit)}</td>
                         ) : (
                           <td className={`whitespace-nowrap py-2 pl-3 text-right ${cpaTone(t.cpa, BE)}`}>{usd(t.cpa)}</td>
                         )}
-                        <td className="whitespace-nowrap py-2 pl-3 text-right text-ink-2">{usd(t.cost_per_atc)}</td>
+                        <td className="whitespace-nowrap py-2 pl-3 text-right text-ink-2">{rm ? int(t.add_to_carts) : usd(t.cost_per_atc)}</td>
                         <td className="whitespace-nowrap py-2 pl-3 text-right text-ink-2">{pct(t.quiz_start_rate, 0)}</td>
                         <td className="whitespace-nowrap py-2 pl-3 pr-2 text-right text-ink-3">{int(t.ads)}</td>
                       </tr>
@@ -954,7 +960,7 @@ function Traits({ data }: { data: FbInsightsResult }) {
               </table>
               <p className="mt-2 text-xs text-ink-3">
                 {rm
-                  ? 'Dashed line = average (1.00×). “Make more”: 3+ sales at or above average. “Avoid”: reach worth 2 average sales, under half the average revenue.'
+                  ? 'Dashed line = average (1.00×). “Make more”: 3+ sales at or above average. “Avoid”: reach worth 2+ expected sales, under half of them made.'
                   : 'Dashed line = break-even. “Make more”: 3+ sales at break-even or better. “Avoid”: 2× break-even spent, under half returned.'}
               </p>
             </div>
@@ -967,7 +973,7 @@ function Traits({ data }: { data: FbInsightsResult }) {
                 </h3>
                 {row && (
                   <p className="text-xs text-ink-3">
-                    {plural(mergeTwins(shown, BE).length, 'creative')} · {rm ? `${usd(row.revenue)} revenue` : usd(row.cost)} · {plural(row.purchases, 'sale')} ·{' '}
+                    {plural(mergeTwins(shown, BE).length, 'creative')} · {rm ? `${num1(row.cost / unit)} expected` : usd(row.cost)} · {plural(row.purchases, 'sale')} ·{' '}
                     <span className={roasTone(row.roas, row.purchases)}>{times(row.roas)}</span>
                   </p>
                 )}
@@ -988,6 +994,8 @@ function Traits({ data }: { data: FbInsightsResult }) {
 
 function Weekly({ rows }: { rows: FbInsightsResult['weekly'] }) {
   const T = useTerms();
+  const rm = useRevenueMode();
+  const costFmt = useCostFormat();
   const max = Math.max(1, ...rows.flatMap((r) => [r.cost, r.revenue]));
   return (
     <div>
@@ -998,7 +1006,7 @@ function Weekly({ rows }: { rows: FbInsightsResult['weekly'] }) {
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm bg-revenue" />
-          Revenue
+          {rm ? 'Sales' : 'Revenue'}
         </span>
       </div>
       <div className="flex h-56 items-end gap-1.5 overflow-x-auto border-b border-line pb-px">
@@ -1006,7 +1014,11 @@ function Weekly({ rows }: { rows: FbInsightsResult['weekly'] }) {
           <div
             key={r.week}
             className="flex h-full min-w-[26px] flex-1 flex-col justify-end"
-            title={`Week of ${shortDay(r.week)}: ${T.cost.toLowerCase()} ${usd(r.cost)}, revenue ${usd(r.revenue)}, ${int(r.purchases)} sales, ${times(r.roas)}`}
+            title={
+              rm
+                ? `Week of ${shortDay(r.week)}: ${costFmt(r.cost)} expected sales, ${int(r.purchases)} sales, ${times(r.roas)}`
+                : `Week of ${shortDay(r.week)}: cost ${usd(r.cost)}, revenue ${usd(r.revenue)}, ${int(r.purchases)} sales, ${times(r.roas)}`
+            }
           >
             <div className="flex h-full items-end gap-px">
               <div className="flex-1 rounded-t bg-spend/85" style={{ height: `${(r.cost / max) * 100}%` }} />
@@ -1029,10 +1041,10 @@ function Weekly({ rows }: { rows: FbInsightsResult['weekly'] }) {
           limit={6}
           columns={[
             { key: 'w', label: 'Week of', align: 'left', render: (r) => shortDay(r.week), sort: (r) => r.week },
-            { key: 'c', label: T.cost, render: (r) => usd(r.cost), sort: (r) => r.cost },
-            { key: 'r', label: 'Revenue', render: (r) => usd(r.revenue), sort: (r) => r.revenue },
+            { key: 'c', label: T.cost, render: (r) => costFmt(r.cost), sort: (r) => r.cost },
+            ...(rm ? [] : [{ key: 'r', label: 'Revenue', render: (r: FbInsightsResult['weekly'][number]) => usd(r.revenue), sort: (r: FbInsightsResult['weekly'][number]) => r.revenue }]),
             { key: 'p', label: 'Sales', render: (r) => int(r.purchases), sort: (r) => r.purchases },
-            { key: 'cpa', label: T.perSale, render: (r) => usd(r.cpa), sort: (r) => r.cpa },
+            ...(rm ? [] : [{ key: 'cpa', label: T.perSale, render: (r: FbInsightsResult['weekly'][number]) => usd(r.cpa), sort: (r: FbInsightsResult['weekly'][number]) => r.cpa }]),
             { key: 'roas', label: 'Return', render: (r) => times(r.roas), sort: (r) => r.roas, className: (r) => roasTone(r.roas, r.purchases) },
           ]}
         />
@@ -1047,15 +1059,25 @@ function Weekly({ rows }: { rows: FbInsightsResult['weekly'] }) {
 function Campaigns({ rows, be }: { rows: FbInsightsResult['segments']; be: number }) {
   const rm = useRevenueMode();
   const T = useTerms();
+  const costFmt = useCostFormat();
   const [level, setLevel] = useState<'campaign' | 'adset'>('campaign');
   const cols: Column<FbInsightsResult['segments'][number]>[] = [
     { key: 'n', label: 'Name', align: 'left', render: (s) => s.label, sort: (s) => s.label },
     { key: 'p', label: 'Product', align: 'left', render: (s) => s.product, sort: (s) => s.product },
     { key: 'ads', label: 'Ads', render: (s) => int(s.ads), sort: (s) => s.ads },
-    { key: 'cost', label: T.cost, render: (s) => usd(s.cost), sort: (s) => s.cost },
-    ...(rm ? [{ key: 'rev', label: 'Revenue', render: (s: FbInsightsResult['segments'][number]) => usd(s.revenue), sort: (s: FbInsightsResult['segments'][number]) => s.revenue }] : []),
+    { key: 'cost', label: T.cost, render: (s) => costFmt(s.cost), sort: (s) => s.cost },
     { key: 'pur', label: 'Sales', render: (s) => num1(s.purchases), sort: (s) => s.purchases },
-    { key: 'cpa', label: T.perSale, render: (s) => usd(s.cpa), sort: (s) => s.cpa, className: (s) => cpaTone(s.cpa, be) },
+    ...(rm
+      ? []
+      : [
+          {
+            key: 'cpa',
+            label: T.perSale,
+            render: (s: FbInsightsResult['segments'][number]) => usd(s.cpa),
+            sort: (s: FbInsightsResult['segments'][number]) => s.cpa,
+            className: (s: FbInsightsResult['segments'][number]) => cpaTone(s.cpa, be),
+          },
+        ]),
     { key: 'roas', label: 'Return', render: (s) => times(s.roas), sort: (s) => s.roas, className: (s) => roasTone(s.roas, s.purchases) },
     { key: 'atc', label: 'ATC', render: (s) => num1(s.add_to_carts), sort: (s) => s.add_to_carts },
     { key: 'ctr', label: 'CTR', render: (s) => pct(s.ctr, 2), sort: (s) => s.ctr },
@@ -1066,7 +1088,7 @@ function Campaigns({ rows, be }: { rows: FbInsightsResult['segments']; be: numbe
       title="Campaigns and ad sets"
       sub={
         rm
-          ? 'Expected = revenue an average ad would earn with the same impressions; Return = revenue ÷ expected. When an ad runs in several ad sets on one day, its sales are split by share of reach. Rows with $100+ expected.'
+          ? 'Expected sales = what an average ad would sell with the same impressions; Return = sales ÷ expected. When an ad runs in several ad sets on one day, its sales are split by share of reach. Rows with enough reach (about 0.4+ expected sales).'
           : 'When an ad runs in several ad sets on one day, that day’s sales are split by spend share. Rows with $100+ cost.'
       }
       right={
@@ -1195,25 +1217,25 @@ function Products({ data }: { data: FbInsightsResult }) {
   const BE = data.break_even_cpa;
   const rm = useRevenueMode();
   const T = useTerms();
+  const costFmt = useCostFormat();
   return (
     <Card id="products" title="Products and tracking gaps">
-      {/* revenue mode: cost = expected revenue (see FbInsightsResult.revenue_mode) */}
+      {/* purchase mode: cost = expected sales × unit (see FbInsightsResult.purchase_mode) */}
       <DataTable
         rows={data.products}
         rowKey={(p) => p.label}
         columns={[
           { key: 'l', label: 'Product', align: 'left', render: (p) => <span className={p.label.startsWith('All') ? 'font-bold' : ''}>{p.label}</span> },
           { key: 'ads', label: 'Ads', render: (p) => int(p.ads) },
-          { key: 'cost', label: T.cost, render: (p) => usd(p.cost) },
-          ...(rm ? [{ key: 'rev', label: 'Revenue', render: (p: FbInsightsResult['products'][number]) => usd(p.revenue) }] : []),
+          { key: 'cost', label: T.cost, render: (p) => costFmt(p.cost) },
           { key: 'pur', label: 'Sales', render: (p) => int(p.purchases) },
-          { key: 'cpa', label: T.perSale, render: (p) => usd(p.cpa), className: (p) => cpaTone(p.cpa, BE) },
+          ...(rm ? [] : [{ key: 'cpa', label: T.perSale, render: (p: FbInsightsResult['products'][number]) => usd(p.cpa), className: (p: FbInsightsResult['products'][number]) => cpaTone(p.cpa, BE) }]),
           { key: 'roas', label: 'Return', render: (p) => times(p.roas), className: (p) => roasTone(p.roas, p.purchases) },
           { key: 'atc', label: 'ATC', render: (p) => int(p.add_to_carts) },
-          { key: 'cpatc', label: T.perAtc, render: (p) => usd(p.cost_per_atc) },
+          ...(rm ? [] : [{ key: 'cpatc', label: T.perAtc, render: (p: FbInsightsResult['products'][number]) => usd(p.cost_per_atc) }]),
           { key: 'ctr', label: 'CTR', render: (p) => pct(p.ctr, 2) },
           rm
-            ? { key: 'rpm', label: 'Rev / 1k impr.', render: (p) => usd(p.impressions ? (p.revenue / p.impressions) * 1000 : null) }
+            ? { key: 'sp1k', label: 'Sales / 1k impr.', render: (p) => dec(p.impressions ? (p.purchases / p.impressions) * 1000 : null) }
             : { key: 'cpm', label: 'CPM', render: (p) => usd(p.cpm) },
         ]}
       />
@@ -1227,7 +1249,7 @@ function Products({ data }: { data: FbInsightsResult }) {
           { key: 'n', label: 'Ad name in partner data', align: 'left', render: (u) => u.ad_name, sort: (u) => u.ad_name },
           { key: 'p', label: 'Sales', render: (u) => int(u.purchases), sort: (u) => u.purchases },
           { key: 'a', label: 'ATC', render: (u) => int(u.add_to_carts), sort: (u) => u.add_to_carts },
-          { key: 'r', label: 'Revenue', render: (u) => usd(u.revenue), sort: (u) => u.revenue },
+          ...(rm ? [] : [{ key: 'r', label: 'Revenue', render: (u: FbInsightsResult['unmatched'][number]) => usd(u.revenue), sort: (u: FbInsightsResult['unmatched'][number]) => u.revenue }]),
         ]}
         empty="Every partner result matches a Meta ad."
       />
@@ -1235,14 +1257,14 @@ function Products({ data }: { data: FbInsightsResult }) {
         <summary className="cursor-pointer font-semibold text-ink-2 hover:text-ink">How the numbers are worked out</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed">
           {rm ? (
-            <li>Revenue view: no spend is used. Expected revenue = impressions × the ED average revenue per impression; Return = revenue ÷ expected (1.00× = average).</li>
+            <li>Purchase view: no money figures are used. Expected sales = impressions × the ED average purchases per impression; Return = sales ÷ expected (1.00× = average).</li>
           ) : (
             <li>Cost is Meta spend plus the provider’s fee % from the provider table, the same as on the dashboard. Amounts are used as stored.</li>
           )}
           <li>Purchases, add-to-carts and revenue are partner events joined to Meta rows by exact ad name (capitals matter).</li>
           <li>
             {rm
-              ? 'Thresholds are in average revenue per ED sale (the reach an average ad needs for one sale); every threshold scales with it.'
+              ? 'Thresholds are in expected sales (the reach an average ad needs for one sale); every threshold scales with it.'
               : 'Break-even cost per sale is the average partner revenue per ED purchase in the selection; every threshold scales with it.'}
           </li>
           <li>“Last 7 days” and “new creatives” use the 7 days ending on the last day with data in the selection.</li>

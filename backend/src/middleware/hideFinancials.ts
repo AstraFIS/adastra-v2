@@ -2,18 +2,20 @@ import type { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../utils/httpError.js';
 
 /**
- * Keys whose numbers are money built on ad spend: spend itself, provider fees, profit, ROAS
- * and the cost-per metrics (CPM, CPC, CPL, CPA, CAC). Revenue, counts and rates (CTR, CR)
- * are not matched and stay visible.
+ * Keys whose numbers are money: revenue, spend, provider fees, profit, ROAS and the cost-per
+ * metrics (CPM, CPC, CPL, CPA, CAC). Counts (impressions, clicks, purchases…) and rates
+ * (CTR, CR) are not matched and stay visible.
  */
 const MONEY_KEY =
-  /spend|spent|profit|roas|cost|margin|break_?even|withfee|(^|_)(fee|fees|cpm|cpc|cpl|cpa|cac)(_|$)|fee(rate|pct|s?usd)/i;
+  /spend|spent|profit|roas|cost|margin|break_?even|withfee|revenue|payout|amount|(^|_)(fee|fees|cpm|cpc|cpl|cpa|cac|rev|rpm|aov|epc)(_|$)|fee(rate|pct|s?usd)/i;
 /** camelCase cost-per keys such as cpcUsd (case-sensitive, so "cached" is not caught). */
-const MONEY_CAMEL = /^(cpm|cpc|cpl|cpa|cac)[A-Z]|[a-z](Cpm|Cpc|Cpl|Cpa|Cac|Fee)([A-Z]|$)/;
+const MONEY_CAMEL = /^(cpm|cpc|cpl|cpa|cac|rev)[A-Z]|[a-z](Cpm|Cpc|Cpl|Cpa|Cac|Fee|Rev)([A-Z]|$)/;
 
 export function isMoneyKey(key: string): boolean {
   return MONEY_KEY.test(key) || MONEY_CAMEL.test(key);
 }
+
+const DOLLARS = /\$\s?\d[\d,]*(\.\d+)?(\s?[kKmMbB]\b)?/g;
 
 /**
  * Replaces every number under a money key with null, including numbers nested inside it
@@ -27,12 +29,14 @@ export function stripMoney(value: unknown, underMoneyKey = false): unknown {
     return out;
   }
   if (underMoneyKey && typeof value === 'number') return null;
+  // money written into text (recommendations, reasons): "$1,234.50", "−$45", "$2.9K" → "$—"
+  if (typeof value === 'string') return value.replace(DOLLARS, '$—');
   return value;
 }
 
-/** An insights answer built in revenue mode (fbInsights.service): no spend in it anywhere. */
-function isRevenueMode(v: unknown): boolean {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && 'revenue_mode' in v;
+/** An insights answer built in purchase mode (fbInsights.service): no money in it anywhere. */
+function isPurchaseMode(v: unknown): boolean {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && 'purchase_mode' in v;
 }
 
 /**
@@ -47,14 +51,14 @@ export function hideFinancials(req: Request, res: Response, next: NextFunction):
     if (typeof body === 'string' && res.statusCode === 200) {
       try {
         const parsed = JSON.parse(body) as unknown;
-        // revenue-mode insights hold no spend at all (cost = expected revenue): send as built
-        if (isRevenueMode(parsed)) return send(body);
+        // purchase-mode insights hold no money at all (purchase counts in unit form): send as built
+        if (isPurchaseMode(parsed)) return send(body);
         return send(JSON.stringify(stripMoney(parsed)));
       } catch {
         // not JSON: send as it is
       }
     } else if (body !== null && typeof body === 'object' && !Buffer.isBuffer(body)) {
-      return send(isRevenueMode(body) ? body : stripMoney(body));
+      return send(isPurchaseMode(body) ? body : stripMoney(body));
     }
     return send(body);
   }) as Response['send'];

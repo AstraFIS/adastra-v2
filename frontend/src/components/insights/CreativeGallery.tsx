@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getAdCreative, mergeCreative } from '@/lib/creatives';
 import type { InsightCreative } from '@/types/fbInsights';
-import { AdLink, cpaTone, int, Pill, roasTone, times, usd, useTerms, VERDICT_TONE } from './parts';
+import { AdLink, cpaTone, int, Pill, roasTone, times, usd, useCostFormat, useRevenueMode, useTerms, VERDICT_TONE } from './parts';
 
 const CLOUDINARY_VIDEO = /^(https?:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(.+?)(\.(mp4|mov|webm|m4v|avi|mkv))?(\?.*)?$/i;
 
@@ -172,6 +172,8 @@ export function mergeTwins(creatives: InsightCreative[], be: number): CreativeCa
 /** Creatives as cards (picture or video, name, verdict, key numbers), biggest spend first. */
 export default function CreativeGallery({ creatives, breakEven, empty }: { creatives: InsightCreative[]; breakEven: number; empty: string }) {
   const terms = useTerms();
+  const pm = useRevenueMode();
+  const costFmt = useCostFormat();
   const cards = mergeTwins(creatives, breakEven);
   if (cards.length === 0) return <p className="py-6 text-sm text-ink-3">{empty}</p>;
   return (
@@ -200,11 +202,15 @@ export default function CreativeGallery({ creatives, breakEven, empty }: { creat
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs tabular-nums">
               <dt className="text-ink-3">{terms.spent}</dt>
-              <dd className="text-right text-ink">{usd(k.cost)}</dd>
+              <dd className="text-right text-ink">{costFmt(k.cost)}</dd>
               <dt className="text-ink-3">Sales</dt>
               <dd className="text-right text-ink">{int(k.purchases)}</dd>
-              <dt className="text-ink-3">{terms.perSale}</dt>
-              <dd className={`text-right ${cpaTone(k.cpa, breakEven) || 'text-ink'}`}>{usd(k.cpa)}</dd>
+              {!pm && (
+                <>
+                  <dt className="text-ink-3">{terms.perSale}</dt>
+                  <dd className={`text-right ${cpaTone(k.cpa, breakEven) || 'text-ink'}`}>{usd(k.cpa)}</dd>
+                </>
+              )}
               <dt className="text-ink-3">Return</dt>
               <dd className={`text-right ${roasTone(k.roas, k.purchases) || 'text-ink'}`}>{times(k.roas)}</dd>
             </dl>

@@ -14,6 +14,6 @@ import { reportQuerySchema } from './fbStatistics.controller.js';
 export async function getInsights(req: Request, res: Response): Promise<void> {
   const q = reportQuerySchema.parse(req.query);
   const query = { ...q, ...(await facebookScope(req.user!, q.group)), ...(await providerScope(q.provider, q.account)) };
-  // users who may not see spend get every verdict computed on revenue instead (see getFbInsights)
-  res.json(await getFbInsights(query, { revenueMode: req.user!.access.hide_financials }));
+  // users who may not see money get every verdict computed on purchase counts instead (see getFbInsights)
+  res.json(await getFbInsights(query, { purchaseMode: req.user!.access.hide_financials }));
 }

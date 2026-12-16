@@ -108,7 +108,7 @@ export default function FacebookDashboardPage() {
   const accounts = params.getAll('account').filter(Boolean);
   // Meta1 / Meta2 (ad_access groups): admins can narrow the whole page to one group's ads
   const { user } = useAuth();
-  // spend / profit are hidden for this user: revenue-only cards, no provider fees, no spend charts
+  // money is hidden for this user: no revenue / spend / profit cards, charts or columns
   const hideMoney = hidesFinancials(user);
   const canFilterGroup = user?.role === 'admin';
   const groups = canFilterGroup ? params.getAll('group').filter(isGroup) : [];
@@ -505,6 +505,7 @@ export default function FacebookDashboardPage() {
         </p>
       )}
 
+      {!hideMoney && (
       <div
         className={`grid items-stretch gap-6 ${
           hideMoney ? '' : 'lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.9fr)] xl:grid-cols-[minmax(340px,1fr)_minmax(0,2.2fr)]'
@@ -615,6 +616,7 @@ export default function FacebookDashboardPage() {
       </section>
       </ErrorBoundary>
       </div>
+      )}
 
       <ErrorBoundary label="The by-ad and audience charts">
       <section

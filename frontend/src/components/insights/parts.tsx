@@ -26,16 +26,26 @@ export const roasTone = (roas: number | null, purchases: number) => (roas == nul
 export const cpaTone = (cpa: number | null, be: number) => (cpa == null ? '' : cpa <= be ? 'text-revenue' : cpa <= be * 1.25 ? 'text-spend' : 'text-loss');
 
 // ---------------------------------------------------------------------------
-// revenue mode (users whose spend is hidden): cost fields hold expected revenue
+// purchase mode (users whose money is hidden): the API scores on purchase counts, with
+// cost = expected sales × unit and revenue = sales × unit (see FbInsightsResult.purchase_mode)
 // ---------------------------------------------------------------------------
 
-export const RevenueModeContext = createContext(false);
-export const useRevenueMode = () => useContext(RevenueModeContext);
+/** The purchase-mode unit, or null on the normal (money) page. */
+export const PurchaseModeContext = createContext<number | null>(null);
+/** True on the purchase-count page shown to users whose money is hidden. */
+export const useRevenueMode = () => useContext(PurchaseModeContext) !== null;
 
 const NORMAL_TERMS = { cost: 'Cost', spent: 'Spent', perSale: '$/sale', perAtc: '$/ATC', be: 'break-even' };
-const REVENUE_TERMS = { cost: 'Expected', spent: 'Expected', perSale: 'Exp./sale', perAtc: 'Exp./ATC', be: 'average' };
-/** Column and tile labels: "Spent", "$/sale"… become "Expected", "Exp./sale"… in revenue mode. */
-export const useTerms = () => (useRevenueMode() ? REVENUE_TERMS : NORMAL_TERMS);
+const PURCHASE_TERMS = { cost: 'Expected sales', spent: 'Expected sales', perSale: 'Exp./sale', perAtc: 'Exp./ATC', be: 'average' };
+/** Column and tile labels: "Spent", "Cost"… become "Expected sales" in purchase mode. */
+export const useTerms = () => (useRevenueMode() ? PURCHASE_TERMS : NORMAL_TERMS);
+/** The purchase-mode unit (1 outside purchase mode): cost ÷ unit = expected sales. */
+export const usePurchaseUnit = () => useContext(PurchaseModeContext) ?? 1;
+/** Formats a cost field: dollars normally, expected sales (cost ÷ unit) in purchase mode. */
+export function useCostFormat(): (v: number | null | undefined) => string {
+  const unit = useContext(PurchaseModeContext);
+  return unit === null ? usd : (v) => (v == null ? '—' : formatNumber(v / unit, 1));
+}
 
 // ---------------------------------------------------------------------------
 // pills

@@ -107,8 +107,8 @@ export interface InsightRow {
 }
 
 export interface FbInsightsResult {
-  /** Present only in revenue mode (users with hidden spend): cost fields hold expected revenue. */
-  revenue_mode?: { avg_rpm: number };
+  /** Present only in purchase mode (users with hidden money): see getFbInsights. */
+  purchase_mode?: { unit: number; purchases_per_1k: number };
   range: ReturnType<typeof describeRange>;
   /** Last day with data in the selection (YYYY-MM-DD) and the first day of its 7-day window. */
   data_through: string | null;
@@ -260,34 +260,45 @@ const tv = (t: Record<string, { value?: unknown } | undefined> | undefined, ...k
 };
 
 /**
- * Revenue mode, for users who may not see spend (access.hide_financials).
+ * Purchase mode, for users who may not see money (access.hide_financials: no spend, no revenue).
  *
- * Every verdict, threshold and ratio on this page is built on cost. In revenue mode the real
- * spend is never used: each row's cost becomes its EXPECTED REVENUE, i.e. its impressions ×
- * the ED average revenue per impression (so ED expected = ED actual). "Return" then reads as
- * revenue ÷ expected (1.00× = the ED average for the reach it got), "per sale" as expected
- * revenue per sale, and every rule ranks creatives on revenue for the reach they got.
- * The answer is built from impressions and revenue only, so it carries revenue_mode and the
+ * Every verdict, threshold and ratio on this page is built on cost and revenue. In purchase mode
+ * neither is used. Each row is rescored on purchase counts:
+ *   revenue → its purchases × PURCHASE_UNIT
+ *   cost    → its EXPECTED purchases × PURCHASE_UNIT, where expected = impressions × the ED
+ *             average purchases per impression (so ED expected = ED actual).
+ * "Return" then reads as purchases ÷ expected purchases (1.00× = the ED average for the reach it
+ * got), break-even is exactly one purchase (= PURCHASE_UNIT) and every rule keeps its meaning:
+ * e.g. "Cut" = the reach that usually brings 2 sales, with none. PURCHASE_UNIT is a fixed
+ * constant (the usual value of a sale), only so the page's fixed thresholds keep their scale;
+ * divide by it to read counts. The answer carries purchase_mode and no money, so the
  * hide-financials filter passes it through as it is (see middleware/hideFinancials.ts).
  */
+export const PURCHASE_UNIT = FALLBACK_BREAK_EVEN;
+
 export interface InsightsOptions {
-  revenueMode?: boolean;
+  purchaseMode?: boolean;
 }
 
 export async function getFbInsights(query: FbStatisticsQuery, opts: InsightsOptions = {}): Promise<FbInsightsResult> {
   const { input, range } = await loadInsightsInput(query);
-  if (!opts.revenueMode) return computeInsights(input, range);
-  // a first in-memory pass only to learn ED revenue per impression; its spend figures are thrown away
-  const first = computeInsights(input, range);
-  const rate = first.totals.impressions > 0 ? first.totals.revenue / first.totals.impressions : 0;
-  const swap = <T extends { cost: number; im: number }>(d: T): T => ({ ...d, cost: d.im * rate });
-  const revenueInput = { ...input, groups: input.groups.map(swap), audienceDocs: input.audienceDocs.map(swap) };
-  return withRevenueFigures(computeInsights(revenueInput, range, rate), rate);
+  return opts.purchaseMode ? computePurchaseMode(input, range) : computeInsights(input, range);
 }
 
-/** Marks a revenue-mode answer (and gives the ED revenue per 1,000 impressions it was built on). */
-function withRevenueFigures(result: FbInsightsResult, rate: number): FbInsightsResult {
-  return { ...result, revenue_mode: { avg_rpm: r2(rate * 1000) } };
+/** Purchase mode from the loaded rows (no database access, so it can be tested). */
+export function computePurchaseMode(input: InsightsInput, range: FbInsightsResult['range']): FbInsightsResult {
+  // a first in-memory pass only to learn ED purchases per impression; its money figures are thrown away
+  const first = computeInsights(input, range);
+  const rate = first.totals.impressions > 0 ? first.totals.purchases / first.totals.impressions : 0;
+  const U = PURCHASE_UNIT;
+  const swap = <T extends { cost: number; im: number }>(d: T): T => ({ ...d, cost: d.im * rate * U });
+  const purchaseInput = {
+    ...input,
+    groups: input.groups.map((g) => ({ ...swap(g), rev: g.pur * U })),
+    audienceDocs: input.audienceDocs.map(swap),
+  };
+  const result = computeInsights(purchaseInput, range, rate);
+  return { ...result, purchase_mode: { unit: U, purchases_per_1k: r2(rate * 1000) } };
 }
 
 async function loadInsightsInput(query: FbStatisticsQuery): Promise<{ input: InsightsInput; range: FbInsightsResult['range'] }> {
@@ -367,10 +378,10 @@ type LinkDoc = { ad_name: string; image_url?: string | null; video_url?: string 
 export function computeInsights(
   input: InsightsInput,
   range: FbInsightsResult['range'],
-  /** Revenue mode (see getFbInsights): ED revenue per impression; cost in input is impressions × this. */
-  revenueRate: number | null = null,
+  /** Purchase mode (see getFbInsights): ED purchases per impression; input cost/rev are in purchase units. */
+  purchaseRate: number | null = null,
 ): FbInsightsResult {
-  const rm = revenueRate !== null;
+  const rm = purchaseRate !== null;
   const { groups, audienceDocs, deviceDocs, regionDocs, taxDocs } = input;
   const links = new Map<string, LinkDoc>();
   for (const l of input.linkDocs ?? []) links.set(l.ad_name, l);
@@ -641,8 +652,8 @@ export function computeInsights(
     const cpatc = div(cost, atc);
     const $ = (v: number) => `$${Math.round(v)}`;
     const impr = `${c.impressions.toLocaleString('en-US')} impressions`;
-    const rpmTxt = c.impressions ? `$${((c.revenue / c.impressions) * 1000).toFixed(2)}` : '$0';
-    const avgTxt = `$${((revenueRate ?? 0) * 1000).toFixed(2)}`;
+    const expected = c.impressions * (purchaseRate ?? 0);
+    const vsAvg = expected > 0 ? `${(p / expected).toFixed(2)}× the average for that reach` : 'no average to compare with yet';
     let d: NewDecision;
     let why: string;
     if (c.product === 'TrimRX GLP-1' && c.first_views === 0) {
@@ -651,7 +662,7 @@ export function computeInsights(
     } else if (p && cpa! <= BE * 1.25) {
       d = 'Scale';
       why = rm
-        ? `${p} sale${p > 1 ? 's' : ''}; ${rpmTxt} revenue per 1,000 impressions vs ${avgTxt} average. Give it more reach.`
+        ? `${p} sale${p > 1 ? 's' : ''} from ${impr}: ${vsAvg}. Give it more reach.`
         : `${p} sale${p > 1 ? 's' : ''} at ${$(cpa!)} each. Raise budget 20–30% every 2–3 days.`;
     } else if (cost >= cutNoSale && !p) {
       d = 'Cut';
@@ -791,13 +802,22 @@ export function computeInsights(
   }
 
   // ---- spend levels (ED ads by total spend)
-  const LEVELS: [string, number][] = [
-    ['Under $60', 60],
-    ['$60–120', 120],
-    ['$120–240', 240],
-    ['$240–480', 480],
-    ['$480+', Infinity],
-  ];
+  // purchase mode: the same bands, in expected sales (cost / PURCHASE_UNIT)
+  const LEVELS: [string, number][] = rm
+    ? [
+        ['Under 0.25 expected sales', 60],
+        ['0.25–0.5 expected sales', 120],
+        ['0.5–1 expected sales', 240],
+        ['1–2 expected sales', 480],
+        ['2+ expected sales', Infinity],
+      ]
+    : [
+        ['Under $60', 60],
+        ['$60–120', 120],
+        ['$120–240', 240],
+        ['$240–480', 480],
+        ['$480+', Infinity],
+      ];
   const spend_levels = LEVELS.map(([bucket, max], i) => {
     const min = i ? LEVELS[i - 1]![1] : 0;
     const xs = edCr.filter((c) => c.cost >= min && c.cost < max);

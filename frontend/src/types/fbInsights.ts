@@ -73,11 +73,12 @@ export interface InsightRow {
 
 export interface FbInsightsResult {
   /**
-   * Present for users whose spend is hidden: every cost field then holds EXPECTED revenue
-   * (impressions × the ED average revenue per impression), so return = revenue ÷ expected,
-   * 1.00× = the ED average, and break_even_cpa = average revenue per sale.
+   * Present for users whose money is hidden. The page is then scored on purchase counts:
+   * revenue = sales × unit and cost = expected sales × unit (expected = impressions × the ED
+   * average purchases per impression), so return = sales ÷ expected sales (1.00× = average) and
+   * break_even_cpa = unit. Divide by unit to read counts.
    */
-  revenue_mode?: { avg_rpm: number };
+  purchase_mode?: { unit: number; purchases_per_1k: number };
   range: { key: string; label: string; from: string | null; to: string | null };
   data_through: string | null;
   last7_from: string | null;

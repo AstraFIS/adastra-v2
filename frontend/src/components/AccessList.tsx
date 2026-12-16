@@ -116,9 +116,9 @@ export default function AccessListEditor({ value, onChange, role, disabled = fal
               disabled={locked}
               className={checkboxClass}
             />
-            Hide spend &amp; profit
+            Hide revenue, spend &amp; profit
           </label>
-          <span className="text-xs text-ink-3">Revenue, clicks and conversions stay visible.</span>
+          <span className="text-xs text-ink-3">Impressions, clicks and purchase counts stay visible.</span>
         </div>
       </div>
 
@@ -148,7 +148,7 @@ export function AccessSummary({ access, role }: { access: UserAccess; role: User
   if (access.microsoft) chips.push(access.bing_buyers?.length ? `Bing · ${access.bing_buyers.join(', ')}` : 'Bing · no buyers');
 
   if (!chips.length) return <span className="text-xs text-ink-3">No access</span>;
-  if (access.hide_financials) chips.push('Spend & profit hidden');
+  if (access.hide_financials) chips.push('Money hidden');
 
   return (
     <div className="flex flex-wrap gap-1.5">

@@ -10,7 +10,7 @@ interface Props {
   busy?: boolean;
   /** The Profit card split by ED / GLP (rows with no money are left out). */
   byCategory?: CategoryProfit[] | null;
-  /** Spend and profit are hidden for this user: the money card shows revenue only and no cost-per figures. */
+  /** Money is hidden for this user: no money card and no cost-per figures. */
   hideMoney?: boolean;
 }
 
@@ -79,9 +79,10 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
     <section
       aria-label="Key metrics"
       aria-busy={busy}
-      className={`grid gap-3 transition-opacity xl:grid-cols-[minmax(400px,1fr)_minmax(0,2fr)] ${busy ? 'opacity-70' : ''}`}
+      className={`grid gap-3 transition-opacity ${hideMoney ? '' : 'xl:grid-cols-[minmax(400px,1fr)_minmax(0,2fr)]'} ${busy ? 'opacity-70' : ''}`}
     >
-      {/* money */}
+      {/* money (left out entirely when money is hidden for this user) */}
+      {!hideMoney && (
       <div className="rounded-xl border border-line bg-surface p-4">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">{hideMoney ? 'Revenue' : 'Profit'}</h2>
@@ -158,6 +159,8 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
           </table>
         )}
       </div>
+
+      )}
 
       {/* path to purchase */}
       <div className="rounded-xl border border-line bg-surface p-4">

@@ -53,7 +53,7 @@ export default function PlatformCard({ platform }: Props) {
   const split = (m.byCategory ?? []).filter((c) => (c.spend ?? 0) !== 0 || c.revenue !== 0);
   const allRows: { label: string; value: string; tone?: string; money?: boolean }[] = [
     { label: 'Total Spend', value: formatCurrency(m.spend), money: true },
-    { label: 'Total Revenue', value: formatCurrency(m.revenue) },
+    { label: 'Total Revenue', value: formatCurrency(m.revenue), money: true },
     { label: 'Net Profit', value: formatCurrency(m.netProfit), tone: m.netProfit < 0 ? 'text-loss' : 'text-revenue', money: true },
     { label: 'Active Ads', value: formatInteger(m.activeAds) },
   ];
@@ -79,7 +79,7 @@ export default function PlatformCard({ platform }: Props) {
         ))}
       </dl>
 
-      {split.length > 0 && (
+      {split.length > 0 && !hideMoney && (
         <table className="-mt-4 mb-6 w-full border-collapse text-sm" aria-label={`${platform.name} by ED and GLP`}>
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-[0.06em] text-ink-3">
