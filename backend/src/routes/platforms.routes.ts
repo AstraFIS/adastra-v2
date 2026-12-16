@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requirePlatform } from '../middleware/auth.js';
+import { denyIfFinancialsHidden } from '../middleware/hideFinancials.js';
 import { MONTH_RE, getPortfolioOverview } from '../services/platforms.service.js';
 import { getFinance } from '../services/finance.service.js';
 import { cacheReports } from '../services/reportCache.service.js';
@@ -15,7 +16,7 @@ platformsRouter.get('/overview', async (req, res) => {
 });
 
 /** GET /api/platforms/finance?from=YYYY-MM&to=YYYY-MM — cost, revenue and profit by month, fees by provider, profit by offer. */
-platformsRouter.get('/finance', cacheReports, async (req, res) => {
+platformsRouter.get('/finance', denyIfFinancialsHidden, cacheReports, async (req, res) => {
   const pick = (v: unknown) => (typeof v === 'string' && MONTH_RE.test(v) ? v : undefined);
   res.json(await getFinance(req.user!, pick(req.query.from), pick(req.query.to)));
 });

@@ -18,6 +18,7 @@ const accessSchema = z.object({
     .array(z.enum(BING_MEDIA_BUYERS))
     .default([...BING_MEDIA_BUYERS])
     .transform((buyers) => BING_MEDIA_BUYERS.filter((b) => buyers.includes(b))),
+  hide_financials: z.boolean().default(false),
 });
 
 const createUserSchema = z.object({

@@ -1,5 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
+import { hidesFinancials, isMoneyKey } from '@/lib/access';
 import { formatCurrency, formatInteger, formatPercent } from '@/lib/format';
 import type { FunnelRow } from '@/types/fbFunnel';
 
@@ -189,11 +191,14 @@ interface Props {
 }
 
 export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
+  // spend / profit / cost-per columns are left out for users with hide_financials
+  const hideMoney = hidesFinancials(useAuth().user);
+  const cols = useMemo(() => (hideMoney ? COLUMNS.filter((c) => !isMoneyKey(c.key)) : COLUMNS), [hideMoney]);
   const [hideInactive, setHideInactive] = useState(true);
   const [sort, setSort] = useState<{ key: string; dir: SortDir }>({ key: 'total_spend_usd', dir: 'desc' });
 
   const rows = useMemo(() => {
-    const column = COLUMNS.find((c) => c.key === sort.key) ?? COLUMNS[2]!;
+    const column = cols.find((c) => c.key === sort.key) ?? cols[2]!;
     return input
       .filter((r) => !hideInactive || r.active)
       .slice()
@@ -203,7 +208,7 @@ export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
           String(a.ad_name).localeCompare(String(b.ad_name)) ||
           String(a.offer_name).localeCompare(String(b.offer_name)),
       );
-  }, [input, hideInactive, sort]);
+  }, [input, hideInactive, sort, cols]);
 
   const hiddenCount = input.length - input.filter((r) => r.active).length;
 
@@ -275,7 +280,7 @@ export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
         <table className="w-full min-w-[1650px] border-collapse text-sm">
           <thead>
             <tr className="bg-surface-2/60">
-              {COLUMNS.map((column) => {
+              {cols.map((column) => {
                 const active = sort.key === column.key;
                 return (
                   <th
@@ -303,7 +308,7 @@ export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={COLUMNS.length} className="px-4 py-10 text-center text-ink-3">
+                <td colSpan={cols.length} className="px-4 py-10 text-center text-ink-3">
                   {input.length === 0
                     ? 'No report rows in the database for this selection yet.'
                     : 'Every ad in this selection is inactive — untick "Hide inactive ads" to see them.'}
@@ -312,7 +317,7 @@ export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
             )}
             {rows.map((row) => (
               <tr key={`${row.ad_name}::${row.offer_name}`} className="border-t border-line hover:bg-surface-2/40">
-                {COLUMNS.map((column) => (
+                {cols.map((column) => (
                   <td
                     key={column.key}
                     className={`whitespace-nowrap px-4 py-3 tabular-nums text-ink ${
@@ -328,7 +333,7 @@ export default function FunnelTable({ rows: input, activeWindowDays }: Props) {
           {total && (
             <tfoot>
               <tr className="border-t-2 border-line-strong bg-surface-2/60 font-bold">
-                {COLUMNS.map((column) => (
+                {cols.map((column) => (
                   <td
                     key={column.key}
                     className={`whitespace-nowrap px-4 py-3 tabular-nums text-ink ${

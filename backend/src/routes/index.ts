@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { hideFinancials } from '../middleware/hideFinancials.js';
 import { adAccessRouter } from './adAccess.routes.js';
 import { authRouter } from './auth.routes.js';
 import { healthRouter } from './health.routes.js';
@@ -15,4 +16,5 @@ apiRouter.use('/auth', authRouter);
 // signed-in users only
 apiRouter.use('/users', userRouter);
 apiRouter.use('/ad-access', adAccessRouter);
-apiRouter.use('/platforms', requireAuth, platformsRouter);
+// users with hide_financials get every money figure removed from these answers
+apiRouter.use('/platforms', requireAuth, hideFinancials, platformsRouter);

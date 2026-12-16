@@ -5,6 +5,8 @@ import PlatformCard from '@/components/PlatformCard';
 import PlatformTabs from '@/components/PlatformTabs';
 import RevenueSpendChart from '@/components/RevenueSpendChart';
 import StatCard from '@/components/StatCard';
+import { useAuth } from '@/auth/AuthContext';
+import { hidesFinancials } from '@/lib/access';
 import { api } from '@/lib/api';
 import { normalizeOverview } from '@/lib/apiCompat';
 import { formatCurrency, formatPercent, joinNames } from '@/lib/format';
@@ -19,6 +21,7 @@ type State =
 const REFRESH_MS = 5 * 60 * 1000;
 
 export default function HomePage() {
+  const hideMoney = hidesFinancials(useAuth().user);
   const [params, setParams] = useSearchParams();
   // no ?month= → the server uses the current month, so the page rolls over to a new month by itself
   const month = params.get('month') ?? '';
@@ -145,20 +148,26 @@ export default function HomePage() {
 
       <PlatformTabs platforms={platforms} />
 
-      <section aria-label="Totals" className="grid gap-6 md:grid-cols-3">
+      <section aria-label="Totals" className={`grid gap-6 ${hideMoney ? 'md:grid-cols-1' : 'md:grid-cols-3'}`}>
         <StatCard label="Total Revenue" value={formatCurrency(totals.revenue)} caption={caption} tone="revenue" />
-        <StatCard label="Total Spend" value={formatCurrency(totals.spend)} caption={caption} tone="spend" />
-        <StatCard
-          label="Net Profit"
-          value={formatCurrency(totals.netProfit)}
-          caption={roas === null ? caption : `ROAS ${formatPercent(roas, 1)} · ${caption}`}
-          tone={totals.netProfit < 0 ? 'loss' : 'revenue'}
-        />
+        {!hideMoney && (
+          <>
+            <StatCard label="Total Spend" value={formatCurrency(totals.spend)} caption={caption} tone="spend" />
+            <StatCard
+              label="Net Profit"
+              value={formatCurrency(totals.netProfit)}
+              caption={roas === null ? caption : `ROAS ${formatPercent(roas, 1)} · ${caption}`}
+              tone={totals.netProfit < 0 ? 'loss' : 'revenue'}
+            />
+          </>
+        )}
       </section>
 
-      <section className="rounded-xl border border-line bg-surface p-7">
-        <RevenueSpendChart platforms={platforms} />
-      </section>
+      {!hideMoney && (
+        <section className="rounded-xl border border-line bg-surface p-7">
+          <RevenueSpendChart platforms={platforms} />
+        </section>
+      )}
 
       <section aria-label="Platforms" className="grid gap-6 md:grid-cols-3">
         {platforms.map((p) => (

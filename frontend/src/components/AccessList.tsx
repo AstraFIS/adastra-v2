@@ -90,6 +90,21 @@ export default function AccessListEditor({ value, onChange, role, disabled = fal
             </label>
           ))}
         </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
+          <span className="w-20 text-sm font-semibold text-ink">Money</span>
+          <label className="inline-flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={!isAdmin && !!value.hide_financials}
+              onChange={(e) => onChange({ ...value, hide_financials: e.target.checked })}
+              disabled={locked}
+              className={checkboxClass}
+            />
+            Hide spend &amp; profit
+          </label>
+          <span className="text-xs text-ink-3">Revenue, clicks and conversions stay visible.</span>
+        </div>
       </div>
 
       {!isAdmin && (
@@ -117,6 +132,7 @@ export function AccessSummary({ access, role }: { access: UserAccess; role: User
   if (access.microsoft) chips.push(access.bing_buyers?.length ? `Bing · ${access.bing_buyers.join(', ')}` : 'Bing · no buyers');
 
   if (!chips.length) return <span className="text-xs text-ink-3">No access</span>;
+  if (access.hide_financials) chips.push('Spend & profit hidden');
 
   return (
     <div className="flex flex-wrap gap-1.5">

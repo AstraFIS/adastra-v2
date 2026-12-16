@@ -1,4 +1,5 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
 import RequireAuth from '@/auth/RequireAuth';
 import RequirePlatform from '@/auth/RequirePlatform';
 import RequireRole from '@/auth/RequireRole';
@@ -15,6 +16,13 @@ import LoginPage from '@/pages/LoginPage';
 import NotFoundPage from '@/pages/NotFoundPage';
 import PlatformPage from '@/pages/PlatformPage';
 import UsersPage from '@/pages/UsersPage';
+import { hidesFinancials } from '@/lib/access';
+
+/** Finance is all spend and profit: users with hide_financials go back to the overview. */
+function FinanceRoute() {
+  const { user } = useAuth();
+  return hidesFinancials(user) ? <Navigate to="/" replace /> : <FinancePage />;
+}
 
 export default function App() {
   return (
@@ -32,7 +40,7 @@ export default function App() {
           <Route element={<RequirePlatform platform="microsoft" />}>
             <Route path="platforms/microsoft" element={<BingDashboardPage />} />
           </Route>
-          <Route path="finance" element={<FinancePage />} />
+          <Route path="finance" element={<FinanceRoute />} />
           <Route path="platforms/:slug" element={<PlatformPage />} />
           <Route element={<RequireRole roles={['admin']} />}>
             <Route path="users" element={<UsersPage />} />

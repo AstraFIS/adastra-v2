@@ -16,6 +16,7 @@ import GeoDeviceSection from '@/components/GeoDeviceSection';
 import KpiPanel from '@/components/KpiPanel';
 import LineChart from '@/components/LineChart';
 import ProviderTable from '@/components/ProviderTable';
+import { hidesFinancials } from '@/lib/access';
 import { api } from '@/lib/api';
 import {
   formatCompactCurrency,
@@ -107,6 +108,8 @@ export default function FacebookDashboardPage() {
   const accounts = params.getAll('account').filter(Boolean);
   // Meta1 / Meta2 (ad_access groups): admins can narrow the whole page to one group's ads
   const { user } = useAuth();
+  // spend / profit are hidden for this user: revenue-only cards, no provider fees, no spend charts
+  const hideMoney = hidesFinancials(user);
   const canFilterGroup = user?.role === 'admin';
   const groups = canFilterGroup ? params.getAll('group').filter(isGroup) : [];
   const picked: Record<MultiKey, string[]> = {
@@ -487,6 +490,7 @@ export default function FacebookDashboardPage() {
         caption={periodLabel}
         busy={statsBusy}
         byCategory={statsData?.by_category ?? null}
+        hideMoney={hideMoney}
       />
 
       {stats.kind === 'error' && (
@@ -501,8 +505,12 @@ export default function FacebookDashboardPage() {
         </p>
       )}
 
-      <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.9fr)] xl:grid-cols-[minmax(340px,1fr)_minmax(0,2.2fr)]">
-      <ProviderTable providers={statsData?.providers ?? []} busy={statsBusy} caption={periodLabel} />
+      <div
+        className={`grid items-stretch gap-6 ${
+          hideMoney ? '' : 'lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.9fr)] xl:grid-cols-[minmax(340px,1fr)_minmax(0,2.2fr)]'
+        }`}
+      >
+      {!hideMoney && <ProviderTable providers={statsData?.providers ?? []} busy={statsBusy} caption={periodLabel} />}
 
       <ErrorBoundary label="The daily trend chart">
       <section
@@ -513,9 +521,12 @@ export default function FacebookDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <h2 id="trend-heading" className="text-base font-bold text-ink">
-              Revenue vs. Gross Profit — Daily Trend
+              {hideMoney ? 'Revenue — Daily Trend' : 'Revenue vs. Gross Profit — Daily Trend'}
             </h2>
-            <p className="mt-0.5 text-xs text-ink-3">{trendCaption} · gross profit = revenue − spend</p>
+            <p className="mt-0.5 text-xs text-ink-3">
+              {trendCaption}
+              {hideMoney ? '' : ' · gross profit = revenue − spend'}
+            </p>
           </div>
           {daily.length > 0 && trend.kind !== 'error' && (
             <dl className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
@@ -523,6 +534,7 @@ export default function FacebookDashboardPage() {
                 <dt className="text-ink-3">Revenue</dt>
                 <dd className="text-sm font-bold tabular-nums text-revenue">{formatCurrency(trendTotals.revenue)}</dd>
               </div>
+              {!hideMoney && (<>
               <div className="flex items-baseline gap-2">
                 <dt className="text-ink-3">Gross profit</dt>
                 <dd className={`text-sm font-bold tabular-nums ${trendTotals.gross < 0 ? 'text-loss' : 'text-violet'}`}>
@@ -535,12 +547,13 @@ export default function FacebookDashboardPage() {
                   {trendTotals.upDays} / {daily.length}
                 </dd>
               </div>
+              </>)}
             </dl>
           )}
           <ChartLegend
             items={[
               { label: 'Revenue', color: REVENUE_COLOR },
-              { label: 'Gross Profit', color: PROFIT_COLOR },
+              ...(hideMoney ? [] : [{ label: 'Gross Profit', color: PROFIT_COLOR }]),
             ]}
           />
         </div>
@@ -557,7 +570,7 @@ export default function FacebookDashboardPage() {
           <LineChart
             className="mt-3"
             height={260}
-            ariaLabel="Daily revenue and gross profit"
+            ariaLabel={hideMoney ? 'Daily revenue' : 'Daily revenue and gross profit'}
             labels={daily.map((d) => formatDayMonth(d.date))}
             tooltipLabels={daily.map((d) => formatDate(d.date, 'medium'))}
             series={[
@@ -569,20 +582,28 @@ export default function FacebookDashboardPage() {
                 labelSide: 'above',
                 area: true,
               },
-              {
-                key: 'grossProfit',
-                label: 'Gross Profit',
-                color: PROFIT_COLOR,
-                values: daily.map((d) => d.gross_profit_usd),
-                labelSide: 'below',
-                labelColor: (v) => (v < 0 ? LOSS_COLOR : PROFIT_COLOR),
-              },
+              ...(hideMoney
+                ? []
+                : [
+                    {
+                      key: 'grossProfit',
+                      label: 'Gross Profit',
+                      color: PROFIT_COLOR,
+                      values: daily.map((d) => d.gross_profit_usd),
+                      labelSide: 'below' as const,
+                      labelColor: (v: number) => (v < 0 ? LOSS_COLOR : PROFIT_COLOR),
+                    },
+                  ]),
             ]}
-            tooltipExtras={[
-              { label: 'Spend (before fees)', values: daily.map((d) => d.spend_usd) },
-              { label: 'Spend (with fees)', values: daily.map((d) => d.total_spend_usd) },
-              { label: 'Net profit', values: daily.map((d) => d.net_profit_usd) },
-            ]}
+            tooltipExtras={
+              hideMoney
+                ? []
+                : [
+                    { label: 'Spend (before fees)', values: daily.map((d) => d.spend_usd) },
+                    { label: 'Spend (with fees)', values: daily.map((d) => d.total_spend_usd) },
+                    { label: 'Net profit', values: daily.map((d) => d.net_profit_usd) },
+                  ]
+            }
             formatValue={(v) => formatCurrency(v, { whole: true })}
             formatTick={formatCompactCurrency}
             intervals={3}
@@ -598,8 +619,9 @@ export default function FacebookDashboardPage() {
       <ErrorBoundary label="The by-ad and audience charts">
       <section
         aria-label="Breakdowns"
-        className="grid gap-6 md:grid-cols-2 xl:grid-cols-[1.35fr_1.1fr_0.8fr]"
+        className={`grid gap-6 md:grid-cols-2 ${hideMoney ? '' : 'xl:grid-cols-[1.35fr_1.1fr_0.8fr]'}`}
       >
+        {!hideMoney && (
         <div
           aria-busy={chartsBusy}
           className={`flex flex-col rounded-xl md:col-span-2 xl:col-span-1 border border-line bg-surface p-5 transition-opacity ${chartsBusy ? 'opacity-70' : ''}`}
@@ -650,6 +672,7 @@ export default function FacebookDashboardPage() {
             />
           )}
         </div>
+        )}
 
         <div className={`transition-opacity ${chartsBusy ? 'opacity-70' : ''}`} aria-busy={chartsBusy}>
           <AudienceCard
@@ -716,8 +739,9 @@ export default function FacebookDashboardPage() {
         {tableView === 'ad' ? (
           <>
             <p className="mt-1 text-sm leading-relaxed text-ink-2">
-              Every column follows the filters above · Total Ad Spend = Original Ad Spend + Provider Fee, and CPC,
-              CAC and ROAS are always on Total Ad Spend · funnel % is step-over-step (each stage ÷ the one before;
+              Every column follows the filters above
+              {hideMoney ? '' : ' · Total Ad Spend = Original Ad Spend + Provider Fee, and CPC, CAC and ROAS are always on Total Ad Spend'}
+              {' '}· funnel % is step-over-step (each stage ÷ the one before;
               &quot;—&quot; when the previous stage is 0) · the Total row sums the rows shown · click a column to sort
             </p>
             {funnel.kind === 'error' ? (

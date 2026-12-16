@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
+import { hidesFinancials, isMoneyKey } from '@/lib/access';
 import { api } from '@/lib/api';
 import { formatCurrency, formatInteger, formatPercent } from '@/lib/format';
 import type { CampaignAdRow, CampaignAdSetRow, CampaignMetrics, CampaignRow, FbCampaignsResult } from '@/types/fbCampaigns';
@@ -119,6 +121,9 @@ interface Props {
  * revenue, plus the offer names. Ads can be hidden; campaigns and ad sets fold open and shut.
  */
 export default function CampaignTable({ query, reloadKey = 0 }: Props) {
+  // spend / profit / cost-per columns are left out for users with hide_financials
+  const hideMoney = hidesFinancials(useAuth().user);
+  const cols = useMemo(() => (hideMoney ? COLUMNS.filter((c) => !isMoneyKey(c.key)) : COLUMNS), [hideMoney]);
   const [state, setState] = useState<Load>({ kind: 'loading', previous: null });
   const [showAds, setShowAds] = useState(true);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -147,7 +152,7 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
   const busy = state.kind === 'loading';
 
   const rows = useMemo(() => {
-    const column = COLUMNS.find((c) => c.key === sort.key) ?? COLUMNS[0]!;
+    const column = cols.find((c) => c.key === sort.key) ?? cols[0]!;
     const q = search.trim().toLowerCase();
     const hit = (s: string) => s.toLowerCase().includes(q);
     const out: CampaignRow[] = [];
@@ -167,7 +172,7 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
         Number(a.campaign_name === '(no campaign)') - Number(b.campaign_name === '(no campaign)') ||
         sorter<CampaignRow>(column, sort.dir)(a, b),
     );
-  }, [data, search, sort]);
+  }, [data, search, sort, cols]);
 
   const totals = useMemo(() => {
     const t = { total_spend_usd: 0, impressions: 0, link_clicks: 0, revenue_usd: 0, purchase_events: 0, conversions: 0 };
@@ -199,7 +204,7 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
   }
 
   const cells = (m: CampaignMetrics) =>
-    COLUMNS.map((col) => (
+    cols.map((col) => (
       <td key={col.key} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
         {col.render(m)}
       </td>
@@ -255,7 +260,7 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
                 <th scope="col" className="px-3 py-3 text-left font-semibold text-ink-2">
                   Offer
                 </th>
-                {COLUMNS.map((col) => {
+                {cols.map((col) => {
                   const active = sort.key === col.key;
                   return (
                     <th
@@ -281,14 +286,14 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
             <tbody>
               {!data && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 2} className="px-4 py-10 text-center text-ink-3">
+                  <td colSpan={cols.length + 2} className="px-4 py-10 text-center text-ink-3">
                     Loading campaigns…
                   </td>
                 </tr>
               )}
               {data && rows.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 2} className="px-4 py-10 text-center text-ink-3">
+                  <td colSpan={cols.length + 2} className="px-4 py-10 text-center text-ink-3">
                     {data.campaigns.length === 0 ? 'No report rows in the database for this selection yet.' : 'Nothing matches the search.'}
                   </td>
                 </tr>
@@ -382,18 +387,25 @@ export default function CampaignTable({ query, reloadKey = 0 }: Props) {
                     Total
                   </th>
                   <td />
-                  <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(totals.total_spend_usd)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{formatInteger(totals.impressions)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{formatInteger(totals.link_clicks)}</td>
-                  <td colSpan={7} />
-                  <td className="px-3 py-3 text-right tabular-nums">{formatInteger(totals.purchase_events)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(totals.revenue_usd)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    <span className={totals.revenue_usd - totals.total_spend_usd < 0 ? 'text-loss' : 'text-revenue'}>
-                      {formatCurrency(totals.revenue_usd - totals.total_spend_usd)}
-                    </span>
-                  </td>
-                  <td colSpan={2} />
+                  {cols.map((col) => {
+                    const cell =
+                      col.key === 'total_spend_usd' ? formatCurrency(totals.total_spend_usd)
+                      : col.key === 'impressions' ? formatInteger(totals.impressions)
+                      : col.key === 'link_clicks' ? formatInteger(totals.link_clicks)
+                      : col.key === 'purchase_events' ? formatInteger(totals.purchase_events)
+                      : col.key === 'revenue_usd' ? formatCurrency(totals.revenue_usd)
+                      : col.key === 'net_profit_usd' ? (
+                          <span className={totals.revenue_usd - totals.total_spend_usd < 0 ? 'text-loss' : 'text-revenue'}>
+                            {formatCurrency(totals.revenue_usd - totals.total_spend_usd)}
+                          </span>
+                        )
+                      : null;
+                    return (
+                      <td key={col.key} className="px-3 py-3 text-right tabular-nums">
+                        {cell}
+                      </td>
+                    );
+                  })}
                 </tr>
               </tfoot>
             )}

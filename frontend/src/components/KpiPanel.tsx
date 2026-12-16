@@ -10,6 +10,8 @@ interface Props {
   busy?: boolean;
   /** The Profit card split by ED / GLP (rows with no money are left out). */
   byCategory?: CategoryProfit[] | null;
+  /** Spend and profit are hidden for this user: the money card shows revenue only and no cost-per figures. */
+  hideMoney?: boolean;
 }
 
 const CATEGORY_STYLE: Record<CategoryProfit['category'], string> = {
@@ -36,8 +38,8 @@ interface Step {
  * path from impression to purchase, with each step's count, its conversion from the step
  * before and its cost (CPM, CPC, CPL, CAC).
  */
-export default function KpiPanel({ kpi, fees, impressions, caption, busy = false, byCategory = null }: Props) {
-  const split = (byCategory ?? []).filter((c) => c.total_revenue !== 0 || c.total_amount_spend !== 0);
+export default function KpiPanel({ kpi, fees, impressions, caption, busy = false, byCategory = null, hideMoney = false }: Props) {
+  const split = (byCategory ?? []).filter((c) => c.total_revenue !== 0 || (c.total_amount_spend ?? 0) !== 0);
   const roas = kpi && kpi.total_amount_spend > 0 ? kpi.net_profit / kpi.total_amount_spend : null;
   const loss = (kpi?.net_profit ?? 0) < 0;
 
@@ -46,7 +48,7 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
   const leads = kpi?.leads ?? 0;
   const purchases = kpi?.purchases ?? 0;
 
-  const steps: Step[] = [
+  const allSteps: Step[] = [
     { label: 'Impressions', value: impressions, cost: { label: 'CPM', value: kpi?.cpm ?? null }, source: 'Facebook' },
     {
       label: 'Link clicks',
@@ -71,6 +73,7 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
       source: 'Partner',
     },
   ];
+  const steps: Step[] = hideMoney ? allSteps.map((s) => ({ ...s, cost: undefined })) : allSteps;
 
   return (
     <section
@@ -81,14 +84,15 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
       {/* money */}
       <div className="rounded-xl border border-line bg-surface p-4">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">Profit</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">{hideMoney ? 'Revenue' : 'Profit'}</h2>
           <span className="text-xs text-ink-3">{caption}</span>
         </div>
-        <dl className="mt-3 grid grid-cols-3 gap-3">
+        <dl className={`mt-3 grid gap-3 ${hideMoney ? 'grid-cols-1' : 'grid-cols-3'}`}>
           <div>
             <dt className="text-xs text-ink-3">Revenue</dt>
             <dd className="mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums text-revenue">{kpi ? formatCurrency(kpi.total_revenue) : NA}</dd>
           </div>
+          {!hideMoney && (<>
           <div>
             <dt className="text-xs text-ink-3">Amount spent</dt>
             <dd className="mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums text-spend">{kpi ? formatCurrency(kpi.total_amount_spend) : NA}</dd>
@@ -103,6 +107,7 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
               ROAS {roas === null ? 'n/a' : formatPercent(roas, 1)}
             </dd>
           </div>
+          </>)}
         </dl>
         {split.length > 0 && (
           <table className="mt-4 w-full border-collapse text-sm" aria-label="Profit by ED and GLP">
@@ -110,20 +115,25 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
               <tr className="text-left text-[11px] uppercase tracking-[0.06em] text-ink-3">
                 <th className="py-1 pr-2 font-medium">By category</th>
                 <th className="py-1 pr-2 text-right font-medium">Revenue</th>
-                <th className="py-1 pr-2 text-right font-medium">Spent</th>
-                <th className="py-1 pr-2 text-right font-medium">Net profit</th>
-                <th className="py-1 text-right font-medium">ROAS</th>
+                {!hideMoney && (
+                  <>
+                    <th className="py-1 pr-2 text-right font-medium">Spent</th>
+                    <th className="py-1 pr-2 text-right font-medium">Net profit</th>
+                    <th className="py-1 text-right font-medium">ROAS</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody>
               {split.map((c) => {
-                const neg = c.net_profit < 0;
+                const neg = (c.net_profit ?? 0) < 0;
                 return (
                   <tr key={c.category} className="border-t border-line">
                     <td className="py-1.5 pr-2">
                       <span className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${CATEGORY_STYLE[c.category]}`}>{c.category}</span>
                     </td>
                     <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-revenue">{formatCurrency(c.total_revenue)}</td>
+                    {!hideMoney && (<>
                     <td
                       className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-spend"
                       title={c.provider_fees ? `incl. ${formatCurrency(c.provider_fees)} fees` : undefined}
@@ -135,11 +145,12 @@ export default function KpiPanel({ kpi, fees, impressions, caption, busy = false
                     </td>
                     <td
                       className={`whitespace-nowrap py-1.5 text-right text-xs font-semibold tabular-nums ${
-                        c.roas === null ? 'text-ink-3' : c.roas < 0 ? 'text-loss' : 'text-revenue'
+                        c.roas == null ? 'text-ink-3' : c.roas < 0 ? 'text-loss' : 'text-revenue'
                       }`}
                     >
-                      {c.roas === null ? 'n/a' : formatPercent(c.roas, 1)}
+                      {c.roas == null ? 'n/a' : formatPercent(c.roas, 1)}
                     </td>
+                    </>)}
                   </tr>
                 );
               })}

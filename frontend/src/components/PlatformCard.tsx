@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
+import { hidesFinancials } from '@/lib/access';
 import { formatCurrency, formatDate, formatInteger } from '@/lib/format';
 import { PLATFORM_ICONS, type PlatformSummary } from '@/types/platforms';
 
@@ -13,6 +15,7 @@ interface Props {
 }
 
 export default function PlatformCard({ platform }: Props) {
+  const hideMoney = hidesFinancials(useAuth().user);
   const icon = PLATFORM_ICONS[platform.id];
 
   if (!platform.connected || !platform.metrics) {
@@ -47,13 +50,14 @@ export default function PlatformCard({ platform }: Props) {
   }
 
   const m = platform.metrics;
-  const split = (m.byCategory ?? []).filter((c) => c.spend !== 0 || c.revenue !== 0);
-  const rows: { label: string; value: string; tone?: string }[] = [
-    { label: 'Total Spend', value: formatCurrency(m.spend) },
+  const split = (m.byCategory ?? []).filter((c) => (c.spend ?? 0) !== 0 || c.revenue !== 0);
+  const allRows: { label: string; value: string; tone?: string; money?: boolean }[] = [
+    { label: 'Total Spend', value: formatCurrency(m.spend), money: true },
     { label: 'Total Revenue', value: formatCurrency(m.revenue) },
-    { label: 'Net Profit', value: formatCurrency(m.netProfit), tone: m.netProfit < 0 ? 'text-loss' : 'text-revenue' },
+    { label: 'Net Profit', value: formatCurrency(m.netProfit), tone: m.netProfit < 0 ? 'text-loss' : 'text-revenue', money: true },
     { label: 'Active Ads', value: formatInteger(m.activeAds) },
   ];
+  const rows = hideMoney ? allRows.filter((r) => !r.money) : allRows;
 
   return (
     <section className="flex flex-col rounded-xl border border-line bg-surface p-7">
@@ -80,9 +84,9 @@ export default function PlatformCard({ platform }: Props) {
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-[0.06em] text-ink-3">
               <th className="py-1 pr-2 font-medium">By category</th>
-              <th className="py-1 pr-2 text-right font-medium">Spend</th>
+              {!hideMoney && <th className="py-1 pr-2 text-right font-medium">Spend</th>}
               <th className="py-1 pr-2 text-right font-medium">Revenue</th>
-              <th className="py-1 text-right font-medium">Net profit</th>
+              {!hideMoney && <th className="py-1 text-right font-medium">Net profit</th>}
             </tr>
           </thead>
           <tbody>
@@ -93,11 +97,13 @@ export default function PlatformCard({ platform }: Props) {
                     {c.category}
                   </span>
                 </td>
-                <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-ink">{formatCurrency(c.spend)}</td>
+                {!hideMoney && <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-ink">{formatCurrency(c.spend)}</td>}
                 <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-ink">{formatCurrency(c.revenue)}</td>
-                <td className={`whitespace-nowrap py-1.5 text-right font-semibold tabular-nums ${c.netProfit < 0 ? 'text-loss' : 'text-revenue'}`}>
-                  {formatCurrency(c.netProfit)}
-                </td>
+                {!hideMoney && (
+                  <td className={`whitespace-nowrap py-1.5 text-right font-semibold tabular-nums ${c.netProfit < 0 ? 'text-loss' : 'text-revenue'}`}>
+                    {formatCurrency(c.netProfit)}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
