@@ -1,14 +1,32 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
-/** "Provider||Account" — how a single account travels in the URL and the API (see the backend's ACCOUNT_SEP). */
+/**
+ * "Provider||Account" — how a single account travels in the URL and the API (see the backend's
+ * ACCOUNT_SEP); "Provider||Account||ID" is one Meta ad account ID of that account.
+ */
 export const ACCOUNT_SEP = '||';
 /** A provider's rows that have no account_name. */
 export const NO_ACCOUNT = '(no account)';
 
+export interface AccountIdOption {
+  id: string;
+  from: string;
+  to: string;
+}
+
 export interface ProviderAccounts {
   provider: string;
   accounts: string[];
+  /** account → its Meta ad account IDs (newest first); older backends leave it out. */
+  ids?: Record<string, AccountIdOption[]>;
 }
+
+/** "DirectMax Falkyn 1 - 1929513661103963" → "DirectMax Falkyn 1" (the ID shows on its own). */
+export const accountLabel = (a: string) => a.replace(/\s*-\s*\d{9,}\s*$/, '');
+
+const shortDay = (d: string) =>
+  d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+const span = (x: AccountIdOption) => (x.from === x.to ? shortDay(x.from) : `${shortDay(x.from)} – ${shortDay(x.to)}`);
 
 interface Props {
   id: string;
@@ -23,10 +41,10 @@ interface Props {
   className?: string;
 }
 
-const key = (p: string, a: string) => `${p}${ACCOUNT_SEP}${a}`;
+const key = (p: string, a: string, id?: string) => [p, a, ...(id ? [id] : [])].join(ACCOUNT_SEP);
 const split = (k: string) => {
-  const at = k.indexOf(ACCOUNT_SEP);
-  return at > 0 ? { p: k.slice(0, at), a: k.slice(at + ACCOUNT_SEP.length) } : null;
+  const [p, a, id] = k.split(ACCOUNT_SEP);
+  return p && a !== undefined ? { p, a, id: id || undefined } : null;
 };
 
 /**
@@ -63,8 +81,10 @@ export default function ProviderAccountSelect({
     return [...options, ...extra].filter((o) => (seen.has(o.provider) ? false : (seen.add(o.provider), true)));
   }, [options, whole, parts]);
 
-  // accounts worth listing: only when a provider has at least one named account
-  const childrenOf = (o: ProviderAccounts) => (o.accounts.some((a) => a !== NO_ACCOUNT) ? o.accounts : []);
+  // accounts worth listing: when a provider has a named account, or account IDs to pick from
+  const idsOf = (o: ProviderAccounts, a: string) => o.ids?.[a] ?? [];
+  const childrenOf = (o: ProviderAccounts) =>
+    o.accounts.some((a) => a !== NO_ACCOUNT || idsOf(o, a).length > 0) ? o.accounts : [];
 
   const q = query.trim().toLowerCase();
   const shown = useMemo(
@@ -74,7 +94,7 @@ export default function ProviderAccountSelect({
           const kids = childrenOf(o);
           if (!q) return { ...o, kids };
           const selfHit = o.provider.toLowerCase().includes(q);
-          const hitKids = kids.filter((a) => a.toLowerCase().includes(q));
+          const hitKids = kids.filter((a) => a.toLowerCase().includes(q) || idsOf(o, a).some((x) => x.id.includes(q)));
           return selfHit || hitKids.length ? { ...o, kids: selfHit ? kids : hitKids, forceOpen: hitKids.length > 0 } : null;
         })
         .filter((o): o is ProviderAccounts & { kids: string[]; forceOpen?: boolean } => o !== null),
@@ -120,17 +140,30 @@ export default function ProviderAccountSelect({
     setParts(parts.filter((k) => split(k)?.p !== p));
   }
 
+  /** Ticked state of one account: on, some of its IDs, or off. */
+  const accountState = (o: ProviderAccounts, a: string): 'on' | 'some' | 'off' =>
+    whole.includes(o.provider) || parts.includes(key(o.provider, a))
+      ? 'on'
+      : parts.some((k) => {
+            const s = split(k);
+            return s?.p === o.provider && s.a === a && !!s.id;
+          })
+        ? 'some'
+        : 'off';
+
   function toggleAccount(o: ProviderAccounts, a: string) {
     const all = childrenOf(o);
     const k = key(o.provider, a);
+    // the account's single IDs give way to the account as a whole
+    const noIds = (list: string[]) => list.filter((x) => !(split(x)?.p === o.provider && split(x)?.a === a && split(x)?.id));
     if (whole.includes(o.provider)) {
       // unticking one account of a whole provider keeps the others
       setWhole(whole.filter((x) => x !== o.provider));
       setParts([...parts, ...all.filter((x) => x !== a).map((x) => key(o.provider, x))]);
       return;
     }
-    const next = parts.includes(k) ? parts.filter((x) => x !== k) : [...parts, k];
-    const mine = next.filter((x) => split(x)?.p === o.provider);
+    const next = parts.includes(k) ? parts.filter((x) => x !== k) : [...noIds(parts), k];
+    const mine = next.filter((x) => split(x)?.p === o.provider && !split(x)?.id);
     if (all.length > 0 && mine.length === all.length) {
       // every account ticked = the whole provider
       setWhole([...whole, o.provider]);
@@ -138,6 +171,30 @@ export default function ProviderAccountSelect({
     } else {
       setParts(next);
     }
+  }
+
+  function toggleId(o: ProviderAccounts, a: string, id: string) {
+    const ids = idsOf(o, a).map((x) => x.id);
+    const k = key(o.provider, a, id);
+    if (accountState(o, a) === 'on') {
+      // unticking one ID of a ticked account keeps its other IDs (and, for a whole provider, its other accounts)
+      const others = ids.filter((x) => x !== id).map((x) => key(o.provider, a, x));
+      if (whole.includes(o.provider)) {
+        setWhole(whole.filter((x) => x !== o.provider));
+        setParts([...parts, ...childrenOf(o).filter((x) => x !== a).map((x) => key(o.provider, x)), ...others]);
+      } else {
+        setParts([...parts.filter((x) => x !== key(o.provider, a)), ...others]);
+      }
+      return;
+    }
+    const next = parts.includes(k) ? parts.filter((x) => x !== k) : [...parts, k];
+    const mine = next.filter((x) => {
+      const s = split(x);
+      return s?.p === o.provider && s.a === a && !!s.id;
+    });
+    // every ID ticked = the account
+    if (ids.length > 0 && mine.length === ids.length) toggleAccount(o, a);
+    else setParts(next);
   }
 
   const toggleExpand = (p: string) =>
@@ -153,12 +210,16 @@ export default function ProviderAccountSelect({
     count === 0
       ? allLabel
       : count === 1
-        ? (providers[0] ?? split(accounts[0]!)?.a ?? accounts[0]!)
+        ? (providers[0] ??
+          (() => {
+            const s = split(accounts[0]!);
+            return s ? (s.id ? `${accountLabel(s.a)} · ${s.id}` : accountLabel(s.a)) : accounts[0]!;
+          })())
         : `${count} selected`;
   const title =
     [...providers, ...accounts.map((k) => {
       const s = split(k);
-      return s ? `${s.p} › ${s.a}` : k;
+      return s ? `${s.p} › ${accountLabel(s.a)}${s.id ? ` › ${s.id}` : ''}` : k;
     })].join('\n') || allLabel;
   const draftCount = whole.length + parts.length;
 
@@ -218,7 +279,7 @@ export default function ProviderAccountSelect({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') close();
                 }}
-                placeholder="Search provider or account…"
+                placeholder="Search provider, account or ID…"
                 aria-label={`Search ${label}`}
                 className="w-full rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-revenue focus:outline-none"
               />
@@ -305,26 +366,61 @@ export default function ProviderAccountSelect({
                     {isOpen && (
                       <ul role="group">
                         {o.kids.map((a) => {
-                          const on = isWhole || parts.includes(key(o.provider, a));
+                          const st = accountState(o, a);
+                          const ids = idsOf(o, a);
+                          const one = ids.length === 1 ? ids[0]! : null;
+                          const shownIds = q && !a.toLowerCase().includes(q) && !o.provider.toLowerCase().includes(q) ? ids.filter((x) => x.id.includes(q)) : ids;
                           return (
-                            <li
-                              key={a}
-                              role="treeitem"
-                              aria-selected={on}
-                              tabIndex={0}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => toggleAccount(o, a)}
-                              onKeyDown={(e) => {
-                                if (e.key === ' ' || e.key === 'Enter') {
-                                  e.preventDefault();
-                                  toggleAccount(o, a);
-                                }
-                              }}
-                              title={a}
-                              className={`flex cursor-pointer items-center gap-2.5 py-1.5 pl-11 pr-3 text-[13px] hover:bg-surface-2 ${on ? 'text-ink' : 'text-ink-2'} ${a === NO_ACCOUNT ? 'italic' : ''}`}
-                            >
-                              {box(on ? 'on' : 'off')}
-                              <span className="truncate">{a}</span>
+                            <li key={a} role="treeitem" aria-selected={st === 'on'}>
+                              <div
+                                tabIndex={0}
+                                role="checkbox"
+                                aria-checked={st === 'on' ? true : st === 'some' ? 'mixed' : false}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => toggleAccount(o, a)}
+                                onKeyDown={(e) => {
+                                  if (e.key === ' ' || e.key === 'Enter') {
+                                    e.preventDefault();
+                                    toggleAccount(o, a);
+                                  }
+                                }}
+                                title={one ? `${a}\nAccount ID ${one.id} · ${span(one)}` : a}
+                                className={`flex cursor-pointer items-center gap-2.5 py-1.5 pl-11 pr-3 text-[13px] hover:bg-surface-2 ${st !== 'off' ? 'text-ink' : 'text-ink-2'} ${a === NO_ACCOUNT ? 'italic' : ''}`}
+                              >
+                                {box(st)}
+                                <span className="truncate">{accountLabel(a)}</span>
+                                {one && <span className="ml-auto shrink-0 font-mono text-[11px] text-ink-3">{one.id}</span>}
+                                {ids.length > 1 && <span className="ml-auto shrink-0 text-[11px] text-ink-3">{ids.length} IDs</span>}
+                              </div>
+                              {ids.length > 1 && (
+                                <ul role="group">
+                                  {shownIds.map((x) => {
+                                    const on = st === 'on' || parts.includes(key(o.provider, a, x.id));
+                                    return (
+                                      <li
+                                        key={x.id}
+                                        role="treeitem"
+                                        aria-selected={on}
+                                        tabIndex={0}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => toggleId(o, a, x.id)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === ' ' || e.key === 'Enter') {
+                                            e.preventDefault();
+                                            toggleId(o, a, x.id);
+                                          }
+                                        }}
+                                        title={`Account ID ${x.id} · ${span(x)}`}
+                                        className={`flex cursor-pointer items-center gap-2.5 py-1 pl-[4.25rem] pr-3 text-[12px] hover:bg-surface-2 ${on ? 'text-ink' : 'text-ink-2'}`}
+                                      >
+                                        {box(on ? 'on' : 'off')}
+                                        <span className="font-mono">{x.id}</span>
+                                        <span className="ml-auto shrink-0 text-[11px] text-ink-3">{span(x)}</span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
                             </li>
                           );
                         })}

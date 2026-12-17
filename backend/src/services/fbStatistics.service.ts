@@ -25,8 +25,9 @@ export interface FbStatisticsQuery {
   provider?: string | string[] | undefined;
   /**
    * Single ad accounts within a provider, as "Provider||Account" (see ACCOUNT_SEP); the account
-   * part is NO_ACCOUNT for that provider's rows without an account_name. Combined with `provider`
-   * as "any of": a whole provider, or just some of its accounts.
+   * part is NO_ACCOUNT for that provider's rows without an account_name. "Provider||Account||ID"
+   * narrows it to the rows of one Meta ad account ID (account_id). Combined with `provider` as
+   * "any of": a whole provider, or just some of its accounts / account IDs.
    */
   account?: string | string[] | undefined;
   /** Ad names that ever spent under `provider` / `account` (set by providerScope); their partner events count for it. */
@@ -490,7 +491,7 @@ export function reportBaseMatch(
   return baseMatch;
 }
 
-/** "Provider||Account" in the `account` filter; NO_ACCOUNT stands for a provider's rows without an account. */
+/** "Provider||Account[||ID]" in the `account` filter; NO_ACCOUNT stands for a provider's rows without an account. */
 export const ACCOUNT_SEP = '||';
 export const NO_ACCOUNT = '(no account)';
 
@@ -499,15 +500,15 @@ function providerRows(provider: string | string[] | undefined, account: string |
   const whole = provider ? asList(provider) : [];
   const parts = (account ? asList(account) : [])
     .map((a) => {
-      const at = a.indexOf(ACCOUNT_SEP);
-      return at > 0 ? { p: a.slice(0, at), a: a.slice(at + ACCOUNT_SEP.length) } : null;
+      const [p, acc, id] = a.split(ACCOUNT_SEP);
+      return p && acc !== undefined ? { p, a: acc, id: id || undefined } : null;
     })
-    .filter((x): x is { p: string; a: string } => x !== null && !whole.includes(x.p));
+    .filter((x): x is { p: string; a: string; id: string | undefined } => x !== null && !whole.includes(x.p));
   if (whole.length === 0 && parts.length === 0) return null;
   const rows: Record<string, unknown>[] = [];
   if (whole.length) rows.push({ provider_name: { $in: whole } });
-  for (const { p, a } of parts) {
-    rows.push({ provider_name: p, account_name: a === NO_ACCOUNT ? { $in: [null, ''] } : a });
+  for (const { p, a, id } of parts) {
+    rows.push({ provider_name: p, account_name: a === NO_ACCOUNT ? { $in: [null, ''] } : a, ...(id ? { account_id: id } : {}) });
   }
   return rows;
 }

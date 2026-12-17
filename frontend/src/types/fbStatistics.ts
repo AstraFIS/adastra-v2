@@ -64,7 +64,7 @@ export interface FbOptionsResult {
   offers: string[];
   providers: string[];
   /** Each provider with its ad accounts; "(no account)" = rows without one. Missing on older APIs. */
-  providerAccounts?: { provider: string; accounts: string[] }[];
+  providerAccounts?: { provider: string; accounts: string[]; ids?: Record<string, { id: string; from: string; to: string }[]> }[];
   dataThrough: string | null;
   rows: number;
 }

@@ -16,8 +16,11 @@ export interface FbOptionsResult {
   ads: string[]; // every ad_name ever reported, as text, sorted
   offers: string[];
   providers: string[];
-  /** Each provider with the ad accounts (account_name) that spent under it; NO_ACCOUNT = rows without one. */
-  providerAccounts: { provider: string; accounts: string[] }[];
+  /**
+   * Each provider with the ad accounts (account_name) that spent under it; NO_ACCOUNT = rows
+   * without one. `ids`: per account, its Meta ad account IDs (account_id) with first / last day.
+   */
+  providerAccounts: ProviderAccountsOption[];
   dataThrough: string | null; // latest report_date in the collection
   rows: number;
 }
@@ -34,20 +37,51 @@ async function distinctText(field: string, match: ReportFilter): Promise<string[
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
-/** Provider → its account names, over the matching Facebook rows. */
-async function accountsByProvider(match: ReportFilter): Promise<{ provider: string; accounts: string[] }[]> {
-  const rows = await reportAggregate<{ _id: { p: unknown; a: unknown } }>([
+export interface AccountIdOption {
+  id: string;
+  from: string;
+  to: string;
+}
+export interface ProviderAccountsOption {
+  provider: string;
+  accounts: string[];
+  /** account → its Meta ad account IDs, newest first (accounts without an ID are absent). */
+  ids: Record<string, AccountIdOption[]>;
+}
+
+/** Provider → its account names (and their account IDs), over the matching Facebook rows. */
+async function accountsByProvider(match: ReportFilter): Promise<ProviderAccountsOption[]> {
+  const rows = await reportAggregate<{ _id: { p: unknown; a: unknown; id: unknown }; from: Date | null; to: Date | null }>([
     { $match: { ...match, provider_name: { $nin: [null, ''] } } },
-    { $group: { _id: { p: { $toString: '$provider_name' }, a: '$account_name' } } },
+    {
+      $group: {
+        _id: { p: { $toString: '$provider_name' }, a: '$account_name', id: '$account_id' },
+        from: { $min: '$report_date' },
+        to: { $max: '$report_date' },
+      },
+    },
   ]);
   const byProvider = new Map<string, Set<string>>();
-  for (const { _id } of rows) {
+  const idsOf = new Map<string, Record<string, AccountIdOption[]>>();
+  for (const { _id, from, to } of rows) {
     const p = String(_id.p ?? '').trim();
     if (!p || p === 'null') continue;
     const a = typeof _id.a === 'string' && _id.a.trim() !== '' ? _id.a.trim() : NO_ACCOUNT;
     if (!byProvider.has(p)) byProvider.set(p, new Set());
     byProvider.get(p)!.add(a);
+    const id = _id.id == null ? '' : String(_id.id).trim();
+    if (id) {
+      if (!idsOf.has(p)) idsOf.set(p, {});
+      const list = (idsOf.get(p)![a] ??= []);
+      const day = (d: Date | null) => (d ? isoDay(d) : '');
+      const had = list.find((x) => x.id === id);
+      if (had) {
+        if (day(from) && (!had.from || day(from) < had.from)) had.from = day(from);
+        if (day(to) > had.to) had.to = day(to);
+      } else list.push({ id, from: day(from), to: day(to) });
+    }
   }
+  for (const accounts of idsOf.values()) for (const list of Object.values(accounts)) list.sort((x, y) => y.to.localeCompare(x.to));
   const sort = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   return [...byProvider.entries()]
     .sort(([a], [b]) => sort(a, b))
@@ -55,6 +89,7 @@ async function accountsByProvider(match: ReportFilter): Promise<{ provider: stri
       provider,
       // named accounts first, rows without an account last
       accounts: [...set].sort((a, b) => (a === NO_ACCOUNT ? 1 : b === NO_ACCOUNT ? -1 : sort(a, b))),
+      ids: idsOf.get(provider) ?? {},
     }));
 }
 
