@@ -36,6 +36,10 @@ export interface ProviderFeeStat {
   /** The line for spend that has no provider (no fee). */
   no_provider?: boolean;
   rows: number;
+  /** Partner revenue matched to the provider's accounts. Missing on older APIs. */
+  revenue?: number;
+  /** revenue − amount_spent (before fee). Missing on older APIs. */
+  gross_profit?: number;
 }
 
 /** One product line's money for the selection. */
@@ -48,6 +52,19 @@ export interface CategoryProfit {
   roas: number | null;
 }
 
+/** One Meta ad account (provider + account name + ID) over the selection. */
+export interface AccountStat {
+  provider_name: string;
+  account_name: string;
+  account_id: string | null;
+  from: string | null;
+  to: string | null;
+  amount_spent: number;
+  provider_fee: number;
+  revenue: number;
+  gross_profit: number;
+}
+
 export interface FbStatisticsResult {
   range: { key: DateRangeKey; label: string; from: string | null; to: string | null };
   filters: { ad: string | null; offer: string | null };
@@ -55,6 +72,10 @@ export interface FbStatisticsResult {
   providers: ProviderFeeStat[];
   /** Missing on older backends. */
   by_category?: CategoryProfit[];
+  /** Per Meta ad account ID. Missing on older backends. */
+  accounts?: AccountStat[];
+  /** Revenue no account could take (no ad name / ad without spend that day). */
+  unmatched_revenue?: number;
   meta: { rows: number; ads: number; impressions: number; spend_before_fees: number; provider_fees: number };
 }
 
