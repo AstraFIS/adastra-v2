@@ -68,6 +68,21 @@ export interface ProviderFeeStat {
   is_default: boolean; // marked default in the provider table (informational)
   no_provider?: boolean; // the line for spend that has no provider (no fee)
   rows: number;
+  revenue: number; // partner revenue matched to this provider's accounts (see accountStats)
+  gross_profit: number; // revenue − amount_spent (before fee), as in the daily trend chart
+}
+
+/** One Meta ad account (provider + account name + account ID) over the selection. */
+export interface AccountStat {
+  provider_name: string;
+  account_name: string; // "(no account)" when the rows have none; a trailing " - <id>" is dropped
+  account_id: string | null;
+  from: string | null; // first / last day with spend in the selection
+  to: string | null;
+  amount_spent: number; // before fee
+  provider_fee: number;
+  revenue: number;
+  gross_profit: number; // revenue − amount_spent
 }
 
 /** One product line's money for the selection (see categoryExpr). */
@@ -88,6 +103,10 @@ export interface FbStatisticsResult {
   providers: ProviderFeeStat[];
   /** The Profit card split by product line (ED, GLP, then Other if any), same selection. */
   by_category: CategoryProfit[];
+  /** Spend, fee, revenue and gross profit per Meta ad account ID (Ad Platform Providers card). */
+  accounts: AccountStat[];
+  /** Partner revenue that no account could take: no ad name, or the ad had no spend that day. */
+  unmatched_revenue: number;
   meta: { rows: number; ads: number; impressions: number; spend_before_fees: number; provider_fees: number };
 }
 
@@ -636,7 +655,12 @@ export async function getFbStatistics(query: FbStatisticsQuery): Promise<FbStati
 
   const range = describeRange(query, bounds);
   const filters = { ad: filterLabel(query.ad), offer: filterLabel(query.offer) };
-  const providers = await providerFees(match);
+  const [providerList, acc] = await Promise.all([providerFees(match), accountStats(match)]);
+  const providers = providerList.map((p) => {
+    const revenue = round2(acc.accounts.filter((a) => a.provider_name === p.provider_name).reduce((t, a) => t + a.revenue, 0));
+    return { ...p, revenue, gross_profit: round2(revenue - p.amount_spent) };
+  });
+  const { accounts, unmatched_revenue } = acc;
 
   if (!agg) {
     return {
@@ -645,6 +669,8 @@ export async function getFbStatistics(query: FbStatisticsQuery): Promise<FbStati
       statistics: EMPTY,
       providers,
       by_category,
+      accounts,
+      unmatched_revenue,
       meta: { rows: 0, ads: 0, impressions: 0, spend_before_fees: 0, provider_fees: 0 },
     };
   }
@@ -657,6 +683,8 @@ export async function getFbStatistics(query: FbStatisticsQuery): Promise<FbStati
     filters,
     providers,
     by_category,
+    accounts,
+    unmatched_revenue,
     statistics: {
       total_revenue,
       total_amount_spend,
@@ -733,6 +761,8 @@ async function providerFees(match: ReportFilter): Promise<ProviderFeeStat[]> {
             is_default: false,
             no_provider: true,
             rows: unassigned.rows,
+            revenue: 0,
+            gross_profit: round2(-unassigned.spend_usd),
           },
         ]
       : [];
@@ -752,8 +782,99 @@ async function providerFees(match: ReportFilter): Promise<ProviderFeeStat[]> {
         share_pct: totalSpend > 0 ? round2(((p?.spend_usd ?? 0) / totalSpend) * 100) : 0,
         is_default: t?.is_default === true,
         rows: p?.rows ?? 0,
+        revenue: 0, // filled in from accountStats
+        gross_profit: round2(-(p?.spend_usd ?? 0)),
       };
     })
     .sort((a, b) => b.amount_spent - a.amount_spent || a.provider_name.localeCompare(b.provider_name))
     .concat(noProvider);
+}
+
+/**
+ * Spend, fee and revenue per Meta ad account for a selection.
+ *
+ * Revenue comes from the partner's conversion rows, which carry an ad name but no account.
+ * Each day's revenue for an ad goes to the accounts that spent on that ad that day, split by
+ * their spend (nearly always a single account). Revenue on a day when the ad had no spend
+ * anywhere, or without an ad name, is returned as unmatched_revenue so the totals still add up.
+ */
+const NO_ACCOUNT_LABEL = '(no account)';
+const cleanAccount = (name: unknown) =>
+  typeof name === 'string' && name.trim() !== '' ? name.replace(/\s+-\s+\d{6,}$/, '').trim() : NO_ACCOUNT_LABEL;
+
+async function accountStats(match: ReportFilter): Promise<{ accounts: AccountStat[]; unmatched_revenue: number }> {
+  const groups = await reportAggregate<{
+    _id: { d: Date | string | null; ad: string | null; p: string | null; a: string | null; id: unknown };
+    spend: number;
+    fee: number;
+    revenue: number;
+  }>([
+    { $match: match },
+    {
+      $group: {
+        _id: { d: '$report_date', ad: '$ad_name', p: '$provider_name', a: '$account_name', id: '$account_id' },
+        spend: { $sum: num('spend_usd') },
+        fee: { $sum: FEE_USD },
+        revenue: { $sum: num('revenue_usd') },
+      },
+    },
+  ]);
+
+  const isProvider = (v: unknown): v is string => typeof v === 'string' && v !== '' && v !== 'null';
+  const dayKey = (d: Date | string | null) => (d instanceof Date ? isoDay(d) : d ? String(d).slice(0, 10) : '');
+  const byAccount = new Map<string, AccountStat>();
+  // day + ad → the accounts that spent on it that day, with their spend
+  const spenders = new Map<string, { key: string; spend: number }[]>();
+  const revenueRows: { slot: string; revenue: number }[] = [];
+
+  for (const g of groups) {
+    const day = dayKey(g._id.d);
+    const slot = `${day}|${g._id.ad ?? ''}`;
+    if (!isProvider(g._id.p)) {
+      // partner rows (and Meta rows without a provider, which carry no revenue)
+      if (g.revenue) revenueRows.push({ slot, revenue: g.revenue });
+      continue;
+    }
+    const id = g._id.id == null || g._id.id === '' ? null : String(g._id.id);
+    const name = cleanAccount(g._id.a);
+    const key = `${g._id.p}|${name}|${id ?? ''}`;
+    let a = byAccount.get(key);
+    if (!a) {
+      a = { provider_name: g._id.p, account_name: name, account_id: id, from: null, to: null, amount_spent: 0, provider_fee: 0, revenue: 0, gross_profit: 0 };
+      byAccount.set(key, a);
+    }
+    a.amount_spent += g.spend;
+    a.provider_fee += g.fee;
+    a.revenue += g.revenue; // normally 0: Meta rows hold no revenue
+    if (g.spend > 0 && day) {
+      if (!a.from || day < a.from) a.from = day;
+      if (!a.to || day > a.to) a.to = day;
+      const list = spenders.get(slot) ?? [];
+      list.push({ key, spend: g.spend });
+      spenders.set(slot, list);
+    }
+  }
+
+  let unmatched = 0;
+  for (const r of revenueRows) {
+    const list = spenders.get(r.slot);
+    const total = list?.reduce((t, x) => t + x.spend, 0) ?? 0;
+    if (!list || total <= 0) {
+      unmatched += r.revenue;
+      continue;
+    }
+    for (const x of list) byAccount.get(x.key)!.revenue += (r.revenue * x.spend) / total;
+  }
+
+  const accounts = [...byAccount.values()]
+    .filter((a) => a.amount_spent > 0 || a.revenue > 0)
+    .map((a) => ({
+      ...a,
+      amount_spent: round2(a.amount_spent),
+      provider_fee: round2(a.provider_fee),
+      revenue: round2(a.revenue),
+      gross_profit: round2(a.revenue - a.amount_spent),
+    }))
+    .sort((x, y) => y.amount_spent - x.amount_spent || x.account_name.localeCompare(y.account_name));
+  return { accounts, unmatched_revenue: round2(unmatched) };
 }
