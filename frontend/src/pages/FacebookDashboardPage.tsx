@@ -511,7 +511,13 @@ export default function FacebookDashboardPage() {
           hideMoney ? '' : 'lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.9fr)] xl:grid-cols-[minmax(340px,1fr)_minmax(0,2.2fr)]'
         }`}
       >
-      {!hideMoney && <ProviderTable providers={statsData?.providers ?? []} busy={statsBusy} caption={periodLabel} />}
+      {!hideMoney && <ProviderTable
+          providers={statsData?.providers ?? []}
+          accounts={statsData?.accounts}
+          unmatchedRevenue={statsData?.unmatched_revenue ?? 0}
+          busy={statsBusy}
+          caption={periodLabel}
+        />}
 
       <ErrorBoundary label="The daily trend chart">
       <section
